@@ -1,0 +1,63 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from ytd import updater
+
+
+class UpdateTests(TestCase):
+    @patch.object(updater.sys, "platform", "linux")
+    @patch.object(updater.urllib.request, "urlopen")
+    def test_only_matching_architecture(self, urlopen):
+        digest = "a" * 64
+        assets = [{"name": name, "browser_download_url": name, "digest": "sha256:" + digest}
+                  for name in ("ytd.exe", "ytd-linux-aarch64", "ytd-linux-x86_64")]
+        for arch in ("x86_64", "aarch64", "unsupported"):
+            callback = Mock()
+            urlopen.return_value = io.BytesIO(json.dumps(
+                {"tag_name": "v1.0.10", "assets": assets}).encode())
+            with patch.object(updater.platform, "machine", return_value=arch):
+                updater.check_for_updates_async("1.0.9", callback)
+            if arch == "unsupported":
+                callback.assert_not_called()
+            else:
+                callback.assert_called_once_with("v1.0.10", "ytd-linux-" + arch, digest)
+
+    @patch.object(updater.urllib.request, "urlopen")
+    def test_verify_update_before_replacing(self, urlopen):
+        with tempfile.TemporaryDirectory() as folder:
+            current = Path(folder, "ytd")
+            current.write_bytes(b"old")
+            with patch.object(updater.sys, "executable", str(current)):
+                for payload in (b"corrupt", b"new"):
+                    data = io.BytesIO(payload)
+                    data.headers = {}
+                    urlopen.return_value = data
+                    complete, error = Mock(), Mock()
+                    updater.download_update_stream("https://example.com/ytd",
+                        hashlib.sha256(b"new").hexdigest(), Mock(), complete, error)
+                    self.assertEqual(current.read_bytes(), b"old")
+                    if payload == b"corrupt":
+                        error.assert_called_once()
+                        complete.assert_not_called()
+                        self.assertEqual(list(Path(folder).iterdir()), [current])
+                    else:
+                        error.assert_not_called()
+                        self.assertEqual(Path(complete.call_args.args[0]).read_bytes(), b"new")
+
+    @patch.object(updater.sys, "frozen", True, create=True)
+    @patch.object(updater.sys, "platform", "linux")
+    @patch.object(updater.subprocess, "Popen")
+    def test_linux_restart(self, popen):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder, "ytd"), Path(folder, "new")
+            old.write_bytes(b"old")
+            new.write_bytes(b"new")
+            with patch.object(updater.sys, "executable", str(old)), self.assertRaises(SystemExit):
+                updater.apply_update_and_restart(str(new))
+            self.assertEqual(old.read_bytes(), b"new")
+            self.assertEqual(popen.call_args.args[0], [str(old)])

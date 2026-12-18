@@ -5,13 +5,14 @@ ytd/gui.py — Modern desktop GUI for YouTube Downloader powered by CustomTkinte
 import os
 import subprocess
 import sys
+from ytd.runtime import runtime_options
 import threading
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 from yt_dlp import YoutubeDL
 from ytd import __version__
-from ytd.ffmpeg_utils import find_ffmpeg, download_ffmpeg_if_missing
+from ytd.ffmpeg_utils import download_ffmpeg_if_missing
 from ytd.updater import (
     apply_update_and_restart,
     check_for_updates_async,
@@ -120,7 +121,7 @@ def run_gui():
         root.after(0, lambda: messagebox.showerror(title, message))
 
     # In-app self-update banner
-    def show_update_banner(tag_name: str, download_url: str):
+    def show_update_banner(tag_name: str, download_url: str, expected_hash: str):
         def _build():
             banner = ctk.CTkFrame(root, height=36, corner_radius=0, fg_color=("#0f172a", "#0f172a"))
             banner.pack(side="bottom", fill="x")
@@ -139,7 +140,10 @@ def run_gui():
 
             def on_update_click():
                 if ready_temp_path["path"]:
-                    apply_update_and_restart(ready_temp_path["path"])
+                    try:
+                        apply_update_and_restart(ready_temp_path["path"])
+                    except OSError as exc:
+                        show_error("Update failed", str(exc))
                     return
 
                 if not is_frozen:
@@ -172,7 +176,7 @@ def run_gui():
 
                 threading.Thread(
                     target=download_update_stream,
-                    args=(download_url, on_progress, on_complete, on_err),
+                    args=(download_url, expected_hash, on_progress, on_complete, on_err),
                     daemon=True,
                 ).start()
 
@@ -284,16 +288,13 @@ def run_gui():
                 eta = d.get("_eta_str", "")
                 set_status(f"Downloading... {pct:.1f}%  {speed}  ETA {eta}")
             elif d.get("status") == "finished":
-                set_status("Extracting audio..." if is_audio else "Merging video and audio...")
+                if ffmpeg_bin:
+                    set_status("Extracting audio..." if is_audio else "Merging video and audio...")
                 fname = d.get("filename")
                 if fname:
                     fallback_files.append(os.path.abspath(fname))
 
-        # Resolve or fetch ffmpeg
-        ffmpeg_bin = find_ffmpeg()
-        if not ffmpeg_bin:
-            set_status("Setting up media engine (first time only)...")
-            ffmpeg_bin = download_ffmpeg_if_missing()
+        ffmpeg_bin = download_ffmpeg_if_missing(set_status)
 
         if is_audio:
             fmt = "bestaudio/best"
@@ -317,6 +318,7 @@ def run_gui():
             postprocessors = []
 
         ydl_opts = {
+            **runtime_options(),
             "format": fmt,
             "merge_output_format": merge_fmt,
             "postprocessors": postprocessors,
@@ -337,7 +339,7 @@ def run_gui():
             "geo_bypass": True,
         }
         if ffmpeg_bin:
-            ydl_opts["ffmpeg_location"] = os.path.dirname(ffmpeg_bin)
+            ydl_opts["ffmpeg_location"] = ffmpeg_bin
 
         try:
             with YoutubeDL(ydl_opts) as ydl:

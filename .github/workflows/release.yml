@@ -1,106 +1,124 @@
-# .github/workflows/release.yml
-#
-# Triggered when you push a git tag like v1.0.0
-#   git tag v1.0.0 && git push origin v1.0.0
-#
-# What it does:
-#   1. Builds ytd.exe (standalone portable, with ffmpeg and custom icon)
-#   2. Builds ytd-setup.exe (Windows Setup Wizard installer using Inno Setup)
-#   3. Publishes both executables to your GitHub Releases page
-
 name: Build & Release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
+    branches: ["codex/release-*"]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
-    name: Build Installers & Publish Release
-    runs-on: windows-latest
-
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            asset: ytd.exe
+            ffmpeg: win64-gpl.zip
+          - runner: ubuntu-22.04
+            asset: ytd-linux-x86_64
+            ffmpeg: linux64-gpl.tar.xz
+          - runner: ubuntu-22.04-arm
+            asset: ytd-linux-aarch64
+            ffmpeg: linuxarm64-gpl.tar.xz
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
-      - name: Install dependencies
+      - name: Install build tools
+        run: python -m pip install -r requirements.txt pyinstaller pillow
+      - if: runner.os == 'Windows'
         run: |
-          pip install --upgrade "yt-dlp>=2026.10.26" customtkinter pyinstaller pillow pywin32
+          python -m pip install pywin32
           choco install innosetup -y
-
-      - name: Convert PNG icon to ICO
+      - if: runner.os == 'Linux'
         run: |
-          python -c "
-          from PIL import Image
-          img = Image.open('assets/ytd_icon.png').convert('RGBA')
-          sizes = [(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)]
-          img.save('assets/ytd_icon.ico', format='ICO', sizes=sizes)
-          print('ICO ready')
-          "
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libtk8.6
+          bash tests/install_linux.sh
 
-      - name: Setup ffmpeg for bundling
+      - name: Extract standalone FFmpeg and FFprobe from upstream
+        shell: bash
         run: |
-          $ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
-          if ($ffmpegCmd) {
-            Copy-Item $ffmpegCmd.Source -Destination "assets\ffmpeg.exe"
-            Write-Host "ffmpeg found in runner and copied to assets/"
-          } else {
-            choco install ffmpeg -y
-            $newFfmpeg = Get-Command ffmpeg
-            Copy-Item $newFfmpeg.Source -Destination "assets\ffmpeg.exe"
-            Write-Host "ffmpeg installed via choco and copied to assets/"
-          }
+          set -euo pipefail
+          file="ffmpeg-master-latest-${{ matrix.ffmpeg }}"
+          curl -fsSL --retry 3 "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/$file" -o "$file"
+          mkdir -p build/ffmpeg
+          if [[ "$file" == *.zip ]]; then
+            python -m zipfile -e "$file" build/ffmpeg
+          else
+            tar -xf "$file" -C build/ffmpeg
+          fi
+          for tool in ffmpeg ffprobe; do
+            src=$(find build/ffmpeg -type f \( -name "$tool" -o -name "$tool.exe" \) -print -quit)
+            cp "$src" assets/
+          done
 
-      - name: Build standalone ytd.exe
-        run: |
-          python -m PyInstaller `
-            --onefile `
-            --noconsole `
-            --name ytd `
-            --icon assets/ytd_icon.ico `
-            "--add-data=assets;assets" `
-            "--add-binary=assets/ffmpeg.exe;." `
-            --hidden-import ytd.gui `
-            --hidden-import ytd.cli `
-            --hidden-import ytd.shortcut `
-            --hidden-import ytd.ffmpeg_utils `
-            --hidden-import ytd.updater `
-            --collect-all customtkinter `
-            --hidden-import darkdetect `
-            --hidden-import win32com `
-            --hidden-import win32com.client `
-            --hidden-import win32com.shell `
-            --hidden-import pythoncom `
-            ytd/cli.py
+      - run: python -m unittest discover -s tests
+      - run: python build_exe.py
 
-      - name: Build Windows Setup Wizard (ytd-setup.exe)
+      - name: Check standalone runtime and GUI on Linux
+        if: runner.os == 'Linux'
         run: |
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          xvfb-run -a dist/ytd --check-bundle
+          mv dist/ytd dist/${{ matrix.asset }}
+
+      - name: Check standalone runtime and build setup wizard on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import subprocess; subprocess.run(['dist/ytd.exe','--check-bundle'], check=True, timeout=120)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
           if ($iscc) {
             & $iscc.Source installer.iss
-          } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-          } elseif (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe") {
-            & "C:\Program Files\Inno Setup 6\ISCC.exe" installer.iss
           } else {
-            Write-Error "Inno Setup compiler (ISCC.exe) not found!"
-            exit 1
+            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
           }
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Verify offline video and audio merge
+        run: python tests/smoke_bundle.py dist/${{ matrix.asset }}
+
+      - name: Generate checksum
+        shell: bash
+        run: |
+          cd dist
+          sha256sum "${{ matrix.asset }}" | cut -d ' ' -f1 > "${{ matrix.asset }}.sha256"
+      - uses: actions/upload-artifact@v4
         with:
+          name: ${{ matrix.asset }}
+          path: dist/
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
           files: |
             dist/ytd.exe
             dist/ytd-setup.exe
+            dist/ytd-linux-x86_64
+            dist/ytd-linux-aarch64
+            dist/*.sha256
+            assets/ytd_icon.png
             install.ps1
             install.sh
           generate_release_notes: true

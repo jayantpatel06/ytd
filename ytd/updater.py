@@ -1,140 +1,106 @@
-"""
-ytd/updater.py — In-app self-updater: downloads new binary and replaces in-place.
-"""
+"""Download the release asset for the running application and restart it."""
 
+import hashlib
 import json
 import os
+import platform
+import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
-from typing import Callable, Tuple
 
 REPO_API_URL = "https://api.github.com/repos/jayantpatel06/ytd/releases/latest"
-DEFAULT_DOWNLOAD_URL = "https://github.com/jayantpatel06/ytd/releases/latest/download/ytd.exe"
 
 
-def parse_version(v_str: str) -> Tuple[int, ...]:
-    """Parse semantic version string like 'v1.0.2' into an integer tuple (1, 0, 2)."""
-    clean = v_str.strip().lstrip("v")
-    parts = []
-    for item in clean.split("."):
-        try:
-            parts.append(int(item))
-        except ValueError:
-            break
-    return tuple(parts)
+def release_asset():
+    if sys.platform == "win32":
+        return "ytd.exe"
+    if sys.platform.startswith("linux"):
+        return {"x86_64": "ytd-linux-x86_64", "aarch64": "ytd-linux-aarch64"}.get(
+            platform.machine().lower())
+    return None
 
 
-def check_for_updates_async(
-    current_version: str,
-    on_update_found: Callable[[str, str], None],
-) -> None:
-    """
-    Check GitHub Releases for a newer version in a non-blocking background thread.
-    Calls on_update_found(tag_name, download_url) if a newer version is available.
-    """
+def parse_version(tag):
+    return tuple(map(int, tag.lstrip("v").split(".")))
+
+
+def check_for_updates_async(current_version, on_update_found):
+    name = release_asset()
+    if not name:
+        return
     try:
-        req = urllib.request.Request(
-            REPO_API_URL,
-            headers={
-                "User-Agent": "ytd-app",
-                "Accept": "application/vnd.github.v3+json",
-            },
-        )
+        req = urllib.request.Request(REPO_API_URL, headers={"User-Agent": "ytd-app"})
         with urllib.request.urlopen(req, timeout=5) as response:
-            if response.status == 200:
-                data = json.loads(response.read().decode("utf-8"))
-                latest_tag = data.get("tag_name", "")
-                latest_ver = parse_version(latest_tag)
-                current_ver = parse_version(current_version)
-
-                if latest_ver > current_ver:
-                    download_url = DEFAULT_DOWNLOAD_URL
-                    for asset in data.get("assets", []):
-                        if asset.get("name") == "ytd.exe":
-                            download_url = asset.get("browser_download_url")
-                            break
-                    on_update_found(latest_tag, download_url)
-    except Exception:
-        # Fails silently if offline or rate-limited
-        pass
-
-
-def download_update_stream(
-    download_url: str,
-    progress_callback: Callable[[float], None],
-    on_complete: Callable[[str], None],
-    on_error: Callable[[str], None],
-) -> None:
-    """
-    Download the new ytd.exe binary to a temporary file with live progress.
-    Validates PE header to ensure safe binary replacement.
-    """
-    temp_dir = os.environ.get("TEMP") or os.path.dirname(sys.executable)
-    target_temp_exe = os.path.join(temp_dir, "ytd_update.exe")
-
-    try:
-        req = urllib.request.Request(
-            download_url,
-            headers={"User-Agent": "ytd-updater"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp, open(target_temp_exe, "wb") as out:
-            total_size = int(resp.headers.get("content-length", 0))
-            downloaded = 0
-            chunk_size = 65536
-
-            while True:
-                chunk = resp.read(chunk_size)
-                if not chunk:
-                    break
-                out.write(chunk)
-                downloaded += len(chunk)
-                if total_size > 0:
-                    pct = (downloaded / total_size) * 100.0
-                    progress_callback(min(pct, 99.9))
-
-        # Security check: verify downloaded file is a valid Windows executable (PE header: 'MZ')
-        with open(target_temp_exe, "rb") as f:
-            header = f.read(2)
-            if header != b"MZ":
-                os.remove(target_temp_exe)
-                on_error("Downloaded file failed executable validation.")
+            data = json.load(response)
+        tag = data["tag_name"]
+        if parse_version(tag) <= parse_version(current_version):
+            return
+        for asset in data["assets"]:
+            digest = asset.get("digest") or ""
+            if asset["name"] == name and re.fullmatch("sha256:[a-f0-9]{64}", digest):
+                on_update_found(tag, asset["browser_download_url"], digest[7:])
                 return
+    except (OSError, ValueError, KeyError, TypeError):
+        # An offline or rate-limited update check should not interrupt the user.
+        return
 
+
+def download_update_stream(download_url, expected_hash, progress_callback, on_complete, on_error):
+    path = None
+    try:
+        req = urllib.request.Request(download_url, headers={"User-Agent": "ytd-updater"})
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(req, timeout=60) as resp, tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(sys.executable), prefix=".ytd-update-", delete=False
+        ) as out:
+            path = out.name
+            size = int(resp.headers.get("content-length", 0))
+            while chunk := resp.read(65536):
+                digest.update(chunk)
+                out.write(chunk)
+                if size:
+                    progress_callback(min(out.tell() / size * 100, 99.9))
+        if digest.hexdigest() != expected_hash:
+            raise ValueError("Update checksum mismatch")
+        if sys.platform.startswith("linux"):
+            os.chmod(path, 0o755)
         progress_callback(100.0)
-        on_complete(target_temp_exe)
-
+        on_complete(path)
     except Exception as exc:
-        if os.path.exists(target_temp_exe):
+        if path:
             try:
-                os.remove(target_temp_exe)
+                os.unlink(path)
             except OSError:
                 pass
         on_error(str(exc))
 
 
-def apply_update_and_restart(temp_exe_path: str) -> None:
-    """
-    Atomically replace running executable and restart.
-    Uses detached shell command to wait for process exit, overwrite, and relaunch.
-    """
-    current_exe = os.path.abspath(sys.executable)
-
+def apply_update_and_restart(temp_exe_path):
     if not getattr(sys, "frozen", False):
-        # In development/source mode, do not overwrite Python interpreter!
         return
-
+    current = os.path.abspath(sys.executable)
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
     if sys.platform == "win32":
-        cmd = (
-            f'timeout /t 1 /nobreak >nul & '
-            f'move /y "{temp_exe_path}" "{current_exe}" >nul & '
-            f'start "" "{current_exe}"'
-        )
-        # DETACHED_PROCESS = 0x00000008, CREATE_NO_WINDOW = 0x08000000
-        flags = 0x00000008 | 0x08000000
-        subprocess.Popen(
-            ["cmd.exe", "/c", cmd],
-            creationflags=flags,
-            close_fds=True,
-        )
-        sys.exit(0)
+        # Wait for both the GUI and PyInstaller's parent process to release the file.
+        env.update(YTD_NEW=temp_exe_path, YTD_CURRENT=current)
+        script = """
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+                [IO.File]::Replace($env:YTD_NEW, $env:YTD_CURRENT, "$env:YTD_NEW.bak")
+                Remove-Item -LiteralPath "$env:YTD_NEW.bak" -ErrorAction SilentlyContinue
+                break
+            } catch {}
+        }
+        Start-Process -FilePath $env:YTD_CURRENT
+        """
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                         env=env, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True)
+    elif sys.platform.startswith("linux"):
+        os.replace(temp_exe_path, current)
+        subprocess.Popen([current], env=env, start_new_session=True)
+    else:
+        return
+    sys.exit(0)

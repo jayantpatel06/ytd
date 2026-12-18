@@ -5,6 +5,7 @@ ytd/ffmpeg_utils.py — Detection and automated resolution for ffmpeg.
 import os
 import platform
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -28,33 +29,41 @@ def get_appdata_ffmpeg_dir() -> str:
     return target_dir
 
 
+def usable_ffmpeg(path: str) -> bool:
+    """Check the same command yt-dlp uses before selecting separate streams."""
+    if not os.path.isfile(path):
+        return False
+    try:
+        result = subprocess.run(
+            [path, "-bsfs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and b"ffmpeg version " in result.stdout
+
+
 def find_ffmpeg() -> str | None:
-    """Search for ffmpeg across bundled, local, and system locations."""
-    bin_name = get_ffmpeg_bin_name()
-
-    # 1. Bundled inside PyInstaller executable (_MEIPASS)
+    """Skip broken bundles and partial downloads before trying the system copy."""
+    name = get_ffmpeg_bin_name()
     if getattr(sys, "frozen", False):
-        bundle_dir = getattr(sys, "_MEIPASS", "")
-        if bundle_dir:
-            bundled = os.path.join(bundle_dir, bin_name)
-            if os.path.isfile(bundled) and (sys.platform == "win32" or os.access(bundled, os.X_OK)):
-                return bundled
+        for folder in (getattr(sys, "_MEIPASS", None), os.path.dirname(sys.executable)):
+            if folder:
+                candidate = os.path.join(folder, name)
+                if usable_ffmpeg(candidate):
+                    return candidate
 
-        exe_dir = os.path.dirname(sys.executable)
-        adjacent = os.path.join(exe_dir, bin_name)
-        if os.path.isfile(adjacent) and (sys.platform == "win32" or os.access(adjacent, os.X_OK)):
-            return adjacent
+    try:
+        cached = os.path.join(get_appdata_ffmpeg_dir(), name)
+        if usable_ffmpeg(cached):
+            return cached
+    except OSError:
+        pass
 
-    # 2. Cached in AppData / ~/.local/share/ytd/bin
-    cached_bin = os.path.join(get_appdata_ffmpeg_dir(), bin_name)
-    if os.path.isfile(cached_bin) and (sys.platform == "win32" or os.access(cached_bin, os.X_OK)):
-        return cached_bin
-
-    # 3. System PATH
     found = shutil.which("ffmpeg")
-    if found:
-        return found
-
+    if found and usable_ffmpeg(found):
+        return os.path.abspath(found)
     return None
 
 
@@ -67,7 +76,10 @@ def download_ffmpeg_if_missing(status_callback=None) -> str | None:
     if existing:
         return existing
 
-    target_dir = get_appdata_ffmpeg_dir()
+    try:
+        target_dir = get_appdata_ffmpeg_dir()
+    except OSError:
+        return None
     bin_name = get_ffmpeg_bin_name()
     target_bin = os.path.join(target_dir, bin_name)
     headers = {"User-Agent": "Mozilla/5.0 ytd"}
@@ -92,7 +104,7 @@ def download_ffmpeg_if_missing(status_callback=None) -> str | None:
                             shutil.copyfileobj(source, target)
                         break
 
-            if os.path.isfile(target_bin):
+            if usable_ffmpeg(target_bin):
                 return target_bin
         except Exception as exc:
             print(f"[ytd] Automatic ffmpeg resolution skipped: {exc}", file=sys.stderr)
@@ -133,7 +145,7 @@ def download_ffmpeg_if_missing(status_callback=None) -> str | None:
                             os.chmod(target_bin, 0o755)
                         break
 
-            if os.path.isfile(target_bin):
+            if usable_ffmpeg(target_bin):
                 return target_bin
         except Exception as exc:
             print(f"[ytd] Automatic ffmpeg resolution skipped: {exc}", file=sys.stderr)

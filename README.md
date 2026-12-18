@@ -32,27 +32,27 @@
 
 ## Installation
 
-### Option 1: One-Line Terminal Command
+### Option 1: Install and open the app with one command
 
-**Windows (PowerShell):**
+Use a normal user terminal with internet access. The installer downloads the standalone app, verifies its SHA-256 checksum, creates shortcuts and opens the GUI. These commands require release v1.0.9 or later. Close YTD before rerunning the command to update an existing installation.
+
+**Windows x64 (PowerShell)**
 
 ```powershell
 irm https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.ps1 | iex
 ```
 
-- Automatically downloads `ytd.exe`
-- Creates Desktop and Start Menu shortcuts
-- Adds `ytd` to your PATH so you can use it anywhere in terminal
+Find YouTube Downloader on the Desktop or Start menu, or run `ytd`. The executable lives in `%LOCALAPPDATA%\Programs\YTD`.
 
-**Linux (Bash):**
+**Linux x86-64 or ARM64 (Bash)**
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.sh | bash
+url=https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.sh; installer=$(if command -v curl >/dev/null; then curl -fsSL "$url"; else wget -qO- "$url"; fi) && bash -c "$installer" && export PATH="$HOME/.local/bin:$PATH"
 ```
 
-- Automatically configures an isolated environment and installs `ytd`
-- Creates an application launcher (`ytd.desktop`) in your system app menu
-- Adds `ytd` command to your PATH (`~/.local/bin/ytd`)
+Use a glibc-based desktop with Bash, standard core utilities, and either curl or wget. Release builds target Ubuntu 22.04 and compatible newer desktops. The installer runs as your user without sudo. It adds YouTube Downloader to Applications and creates a Desktop launcher if the Desktop folder exists. Run `ytd` in the same terminal or use `~/.local/bin/ytd`. In a headless session the installer skips GUI launch.
+
+Both apps include Python, Tk, yt-dlp, FFmpeg, FFprobe, Node.js and YouTube challenge scripts. The in-app updater selects the matching platform and architecture. The Linux executable lives at `~/.local/share/ytd/ytd`. Upgrading a previous Linux installation replaces its launcher and leaves its old virtual environment untouched.
 
 ---
 
@@ -162,19 +162,14 @@ ytd "https://youtube.com/playlist?list=PLXXX" --playlist -o D:\Playlists
 
 ## Building from Source
 
-To compile the standalone executable locally:
+Release builds run on Windows and native Linux x86-64 and ARM64 runners. To build locally, use Python 3.11 with Tk and put standalone FFmpeg, FFprobe and Node.js 24 binaries on PATH or in `assets/`. On Windows install `pywin32` as well.
 
-Install build tools:
 ```bash
-pip install pyinstaller pillow pywin32
-```
-
-Build the executable:
-```bash
+python -m pip install -r requirements.txt pyinstaller pillow
 python build_exe.py
 ```
 
-The compiled binary will be placed at `dist/ytd.exe`.
+Run `dist/ytd.exe --check-bundle` on Windows or `dist/ytd --check-bundle` on a Linux desktop to test the packaged dependencies. The release workflow runs this check before publishing any artifacts. Manual workflow runs build and test without publishing. Pushing a version tag such as `v1.0.9` triggers publication after all three jobs pass.
 
 ---
 

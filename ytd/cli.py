@@ -5,6 +5,7 @@ ytd/cli.py — Entry point for the ytd application (GUI and CLI).
 import argparse
 import os
 import sys
+from ytd.runtime import runtime_options
 
 
 def _attach_console():
@@ -101,7 +102,12 @@ def main():
     from ytd import __version__
     parser.add_argument("--version", action="version", version=f"ytd {__version__}")
 
+    parser.add_argument("--check-bundle", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.check_bundle:
+        from ytd.runtime import check_bundle
+        check_bundle()
+        return
 
     # Create desktop shortcut on first run
     try:
@@ -133,9 +139,9 @@ def main():
         sys.exit(1)
 
     from yt_dlp import YoutubeDL
-    from ytd.ffmpeg_utils import find_ffmpeg, download_ffmpeg_if_missing
+    from ytd.ffmpeg_utils import download_ffmpeg_if_missing
 
-    ffmpeg_bin = find_ffmpeg() or download_ffmpeg_if_missing()
+    ffmpeg_bin = download_ffmpeg_if_missing()
 
     if args.audio_only:
         fmt = "bestaudio/best"
@@ -159,6 +165,7 @@ def main():
 
     out_template = os.path.join(output_dir, "%(title)s.%(ext)s")
     ydl_opts = {
+        **runtime_options(),
         "format": fmt,
         "merge_output_format": merge_fmt,
         "postprocessors": postprocessors,
@@ -174,7 +181,7 @@ def main():
         "geo_bypass": True,
     }
     if ffmpeg_bin:
-        ydl_opts["ffmpeg_location"] = os.path.dirname(ffmpeg_bin)
+        ydl_opts["ffmpeg_location"] = ffmpeg_bin
 
     print(f"[ytd] Downloading: {url}")
     print(f"[ytd] Quality: {'audio-only (MP3)' if args.audio_only else args.quality + 'p'} -> {output_dir}")
