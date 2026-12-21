@@ -11,7 +11,7 @@ import unittest
 @unittest.skipUnless(os.name == "nt", "Windows installer")
 class WindowsInstallTests(unittest.TestCase):
     def test_install_and_repair(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(prefix="YTD tests ") as folder:
             home = Path(folder)
             exe = home / "Programs/YTD/ytd.exe"
             script = Path("install.ps1").read_text()
@@ -27,8 +27,14 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertNotIn('GetFolderPath', script)
             self.assertNotIn('Invoke-WebRequest', script)
             test = home / "install.ps1"
-            test.write_text(script)
-            for payload in (b"first", b"second", b"broken"):
+            probe = 'Start-Process -FilePath $stage -ArgumentList "--version" -PassThru -WindowStyle Hidden'
+            self.assertIn(probe, script)
+            for payload in (b"first", b"second", b"broken", b"incompatible"):
+                # Fixtures are text. Substitute a harmless process for the staged EXE.
+                code = 1 if payload == b"incompatible" else 0
+                test.write_text(script.replace(probe,
+                    f'Start-Process -FilePath powershell.exe -ArgumentList "-NoProfile -Command exit {code}" '
+                    '-PassThru -WindowStyle Hidden'))
                 (home / "fixture").write_bytes(payload)
                 if payload != b"broken":
                     (home / "ytd.exe.sha256").write_text(hashlib.sha256(payload).hexdigest())
@@ -37,7 +43,8 @@ class WindowsInstallTests(unittest.TestCase):
                     '"$env:LOCALAPPDATA\\install.ps1")))'],
                     env=dict(os.environ, LOCALAPPDATA=folder, YTD_NO_LAUNCH="1"),
                     capture_output=True, text=True, timeout=30)
-                self.assertEqual(result.returncode == 0, payload != b"broken", result.stderr)
-                self.assertEqual(exe.read_bytes(), b"second" if payload == b"broken" else payload)
+                success = payload in (b"first", b"second")
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(exe.read_bytes(), payload if success else b"second")
                 self.assertTrue((home / "YouTube Downloader.lnk").exists())
                 self.assertEqual(list(exe.parent.iterdir()), [exe])

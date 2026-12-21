@@ -32,13 +32,20 @@ trap 'rm -f "$stage/checksum" "$stage/ytd" "$stage/icon.png"; rmdir "$stage"' EX
 echo "Downloading $asset with Python, FFmpeg and Node.js..."
 fetch "$base/$asset.sha256" "$stage/checksum"
 fetch "$base/$asset" "$stage/ytd"
-actual=$(sha256sum "$stage/ytd")
+actual=$(sha256sum < "$stage/ytd")
 if [[ "${actual%% *}" != "$(cat "$stage/checksum")" ]]; then
     echo "Download checksum mismatch. Keeping the previous installation." >&2
     exit 1
 fi
 chmod 755 "$stage/ytd"
-"$stage/ytd" --version
+"$stage/ytd" --version || {
+    echo "This build cannot run here. Check your Linux architecture, glibc and temporary directory permissions." >&2
+    exit 1
+}
+if [[ -d "$bin_dir/ytd" || -d "$install_dir/ytd" ]]; then
+    echo "Cannot install over an existing ytd directory. Move it aside and retry." >&2
+    exit 1
+fi
 mv -f "$stage/ytd" "$install_dir/ytd"
 ln -sfn "$install_dir/ytd" "$bin_dir/ytd"
 
@@ -50,17 +57,21 @@ fi
 cat > "$menu/ytd.desktop" <<EOF
 [Desktop Entry]
 Name=YouTube Downloader
-Exec="$bin_dir/ytd" %U
+Exec="${bin_dir//%/%%}/ytd" --gui %u
 Icon=$icon
 Terminal=false
 Type=Application
 Categories=AudioVideo;Video;Network;
 EOF
 chmod +x "$menu/ytd.desktop"
-if [[ -d "$HOME/Desktop" ]]; then
-    cp "$menu/ytd.desktop" "$HOME/Desktop/ytd.desktop" || true
+desktop="$HOME/Desktop"
+if command -v xdg-user-dir >/dev/null; then
+    desktop=$(xdg-user-dir DESKTOP || echo "$desktop")
+fi
+if [[ -d "$desktop" && "$desktop" != "$HOME" ]]; then
+    cp "$menu/ytd.desktop" "$desktop/ytd.desktop" || true
     if command -v gio >/dev/null; then
-        gio set "$HOME/Desktop/ytd.desktop" metadata::trusted true 2>/dev/null || true
+        gio set "$desktop/ytd.desktop" metadata::trusted true 2>/dev/null || true
     fi
 fi
 
@@ -76,7 +87,8 @@ if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
         *) rc="$HOME/.bashrc" ;;
     esac
     if ! grep -Fqx "$path_line" "$rc" 2>/dev/null; then
-        printf '\n# YouTube Downloader\n%s\n' "$path_line" >> "$rc"
+        printf '\n# YouTube Downloader\n%s\n' "$path_line" >> "$rc" ||
+            echo "Could not edit $rc. Run $bin_dir/ytd directly." >&2
     fi
 fi
 

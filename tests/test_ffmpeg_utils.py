@@ -1,13 +1,46 @@
 import os
+import io
+from pathlib import Path
 import subprocess
 import sys
+import tarfile
+import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from ytd import ffmpeg_utils as ff
 
 
 class FFmpegTests(unittest.TestCase):
+    def test_extract_only_media_tools_from_each_platform_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for windows in (True, False):
+                stage = root / ("windows" if windows else "linux")
+                stage.mkdir()
+                archive = root / "tools"
+                names = [tool + (".exe" if windows else "") for tool in ("ffmpeg", "ffprobe")]
+                with (zipfile.ZipFile(archive, "w") if windows else tarfile.open(archive, "w:xz")) as package:
+                    for name in [f"release/bin/{n}" for n in names] + ["../unwanted"]:
+                        if windows:
+                            package.writestr(name, b"tool")
+                        else:
+                            member = tarfile.TarInfo(name)
+                            member.size = 4
+                            package.addfile(member, io.BytesIO(b"tool"))
+                ff._extract_tools(archive, stage, names, windows)
+                self.assertEqual(sorted(p.name for p in stage.iterdir()), names)
+                self.assertFalse((root / "unwanted").exists())
+                self.assertTrue(all((stage / name).read_bytes() == b"tool" for name in names))
+
+    @patch.object(ff.os.path, "isfile", return_value=True)
+    @patch.object(ff.subprocess, "run")
+    def test_probe_must_also_work(self, run, isfile):
+        run.side_effect = [subprocess.CompletedProcess([], 0, b"ffmpeg version 8"),
+                           subprocess.CompletedProcess([], 1, b"ffprobe version 8")]
+        self.assertFalse(ff.usable_ffmpeg("ffmpeg"))
+
     @patch.object(ff.os.path, "isfile", return_value=True)
     @patch.object(ff.subprocess, "run")
     def test_reject_broken_executable(self, run, isfile):

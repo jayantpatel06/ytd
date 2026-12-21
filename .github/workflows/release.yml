@@ -2,8 +2,9 @@ name: Build & Release
 
 on:
   push:
-    branches: ["codex/release-*"]
+    branches: ["main", "codex/release-*"]
     tags: ["v*.*.*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -34,12 +35,30 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install build tools
-        run: python -m pip install -r requirements.txt pyinstaller pillow
+      - name: Install developer package and build tools
+        run: python -m pip install . pyinstaller
+      - run: python -m pip check
+      - name: Check package and tag versions
+        shell: python
+        run: |
+          from importlib.metadata import version
+          import os
+          from ytd import __version__
+          assert version("ytd") == __version__
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              assert os.environ["GITHUB_REF_NAME"] == "v" + __version__
       - if: runner.os == 'Windows'
         run: |
           python -m pip install pywin32
-          choco install innosetup -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
+          Invoke-WebRequest $url -OutFile compiler.exe
+          if ((Get-FileHash compiler.exe).Hash -ne '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0') {
+            throw "Inno Setup checksum mismatch"
+          }
+          $dest = Join-Path $env:RUNNER_TEMP inno
+          $proc = Start-Process .\compiler.exe -Wait -PassThru -WindowStyle Hidden -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/PORTABLE=1','/NOICONS',("/DIR=`"$dest`"")
+          if ($proc.ExitCode) { throw "Inno Setup extraction failed" }
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -63,7 +82,18 @@ jobs:
             cp "$src" assets/
           done
 
-      - run: python -m unittest discover -s tests
+      - run: python -m unittest discover -s tests -v
+      - name: Test installed console script outside checkout
+        shell: bash
+        run: |
+          export PATH="$PWD/assets:$PATH"
+          python tests/smoke_bundle.py --source
+      - name: Exercise desktop actions on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m unittest discover -s tests -p smoke_gui.py
+      - name: Exercise desktop actions on Windows
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -p smoke_gui.py
       - run: python build_exe.py
 
       - name: Check standalone runtime and GUI on Linux
@@ -71,27 +101,29 @@ jobs:
         run: |
           xvfb-run -a dist/ytd --check-bundle
           mv dist/ytd dist/${{ matrix.asset }}
+          mv dist/ytd.sha256 dist/${{ matrix.asset }}.sha256
+          bash tests/install_linux.sh dist/${{ matrix.asset }}
 
       - name: Check standalone runtime and build setup wizard on Windows
         if: runner.os == 'Windows'
         run: |
           python -c "import subprocess; subprocess.run(['dist/ytd.exe','--check-bundle'], check=True, timeout=120)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-          if ($iscc) {
-            & $iscc.Source installer.iss
-          } else {
-            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
-          }
+          & "$env:RUNNER_TEMP\inno\ISCC.exe" installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash dist/ytd-setup.exe).Hash.ToLower() | Set-Content -Encoding ascii -NoNewline dist/ytd-setup.exe.sha256
+          python tests/smoke_setup.py
 
       - name: Verify offline video and audio merge
         run: python tests/smoke_bundle.py dist/${{ matrix.asset }}
 
-      - name: Generate checksum
+      - name: Verify checksums
         shell: bash
         run: |
           cd dist
-          sha256sum "${{ matrix.asset }}" | cut -d ' ' -f1 > "${{ matrix.asset }}.sha256"
+          for file in *.sha256; do
+            printf '%s  %s\n' "$(cat "$file")" "${file%.sha256}" | sha256sum --check
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -122,3 +154,46 @@ jobs:
             install.ps1
             install.sh
           generate_release_notes: true
+
+  verify-downloads:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      YTD_NO_LAUNCH: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the published Windows release in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $script = irm https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.ps1
+          if ($script.Trim().Replace("`r","") -ne (Get-Content -Raw install.ps1).Trim().Replace("`r","")) { throw "Unexpected installer contents" }
+          $script | iex
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\YTD\ytd.exe"
+          $version = (& $exe --version | Out-String).Trim()
+          if ($version -ne "ytd $($env:GITHUB_REF_NAME.Substring(1))") { throw "Unexpected version: $version" }
+          $base = "https://github.com/jayantpatel06/ytd/releases/latest/download"
+          curl.exe -fsSL --retry 3 "$base/ytd-setup.exe" -o setup.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $expected = (New-Object Net.WebClient).DownloadString("$base/ytd-setup.exe.sha256").Trim()
+          if ((Get-FileHash setup.exe).Hash -ne $expected) { throw "Setup checksum mismatch" }
+      - name: Install the published Linux release with the documented command
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/test home"
+          mkdir -p "$HOME/Desktop"
+          url=https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.sh
+          installer=$(if command -v curl >/dev/null; then curl -fsSL "$url"; else wget -qO- "$url"; fi)
+          test "$installer" = "$(cat install.sh)"
+          bash -c "$installer"
+          export PATH="$HOME/.local/bin:$PATH"
+          test "$(ytd --version)" = "ytd ${GITHUB_REF_NAME#v}"
+          test -s "$HOME/Desktop/ytd.desktop"

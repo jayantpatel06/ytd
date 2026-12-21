@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+from pathlib import Path
 import urllib.request
 import zipfile
 
@@ -30,18 +32,22 @@ def get_appdata_ffmpeg_dir() -> str:
 
 
 def usable_ffmpeg(path: str) -> bool:
-    """Check the same command yt-dlp uses before selecting separate streams."""
-    if not os.path.isfile(path):
-        return False
-    try:
-        result = subprocess.run(
-            [path, "-bsfs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0 and b"ffmpeg version " in result.stdout
+    """Require both programs in the same directory, just like yt-dlp."""
+    probe = Path(path).with_name("ffprobe" + Path(path).suffix)
+    for program, banner in ((path, b"ffmpeg version "), (probe, b"ffprobe version ")):
+        if not os.path.isfile(program):
+            return False
+        try:
+            result = subprocess.run(
+                [program, "-bsfs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if result.returncode or banner not in result.stdout:
+            return False
+    return True
 
 
 def find_ffmpeg() -> str | None:
@@ -67,93 +73,56 @@ def find_ffmpeg() -> str | None:
     return None
 
 
+def _extract_tools(archive, stage, names, windows):
+    """Copy only the two expected regular files, ignoring archive paths."""
+    opener = zipfile.ZipFile if windows else tarfile.open
+    with opener(archive, "r" if windows else "r:xz") as package:
+        for member in package.infolist() if windows else package:
+            if not windows and not member.isfile():
+                continue
+            name = Path(member.filename if windows else member.name).name
+            if name not in names:
+                continue
+            source = package.open(member) if windows else package.extractfile(member)
+            with source, (stage / name).open("xb") as out:
+                shutil.copyfileobj(source, out)
+            (stage / name).chmod(0o755)
+
+
 def download_ffmpeg_if_missing(status_callback=None) -> str | None:
-    """
-    Download a standalone static ffmpeg binary for Windows or Linux if missing.
-    Returns path to ffmpeg executable or None on failure.
-    """
     existing = find_ffmpeg()
     if existing:
         return existing
 
-    try:
-        target_dir = get_appdata_ffmpeg_dir()
-    except OSError:
+    windows = sys.platform == "win32"
+    machine = platform.machine().lower()
+    if windows and machine in ("amd64", "x86_64", "arm64"):
+        asset = "win64-gpl.zip"
+    elif sys.platform.startswith("linux") and machine in ("x86_64", "amd64"):
+        asset = "linux64-gpl.tar.xz"
+    elif sys.platform.startswith("linux") and machine in ("aarch64", "arm64"):
+        asset = "linuxarm64-gpl.tar.xz"
+    else:
         return None
-    bin_name = get_ffmpeg_bin_name()
-    target_bin = os.path.join(target_dir, bin_name)
-    headers = {"User-Agent": "Mozilla/5.0 ytd"}
 
-    # 1. Windows (x64)
-    if sys.platform == "win32":
-        url = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-        zip_path = os.path.join(target_dir, "ffmpeg.zip")
-
-        if status_callback:
-            status_callback("Setting up media engine (first time only)...")
-
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=45) as response, open(zip_path, "wb") as out_file:
-                shutil.copyfileobj(response, out_file)
-
-            with zipfile.ZipFile(zip_path, "r") as z:
-                for member in z.namelist():
-                    if os.path.basename(member).lower() == "ffmpeg.exe":
-                        with z.open(member) as source, open(target_bin, "wb") as target:
-                            shutil.copyfileobj(source, target)
-                        break
-
-            if usable_ffmpeg(target_bin):
-                return target_bin
-        except Exception as exc:
-            print(f"[ytd] Automatic ffmpeg resolution skipped: {exc}", file=sys.stderr)
-        finally:
-            if os.path.exists(zip_path):
-                try:
-                    os.remove(zip_path)
-                except OSError:
-                    pass
-
-    # 2. Linux (x86_64 or aarch64)
-    elif sys.platform.startswith("linux"):
-        machine = platform.machine().lower()
-        if machine in ("x86_64", "amd64"):
-            url = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
-        elif machine in ("aarch64", "arm64"):
-            url = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
-        else:
-            return None
-
-        archive_path = os.path.join(target_dir, "ffmpeg.tar.xz")
-
-        if status_callback:
-            status_callback("Setting up media engine (first time only)...")
-
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as response, open(archive_path, "wb") as out_file:
-                shutil.copyfileobj(response, out_file)
-
-            with tarfile.open(archive_path, "r:xz") as tar:
-                for member in tar.getmembers():
-                    if os.path.basename(member.name) == "ffmpeg" and member.isfile():
-                        extracted_f = tar.extractfile(member)
-                        if extracted_f:
-                            with open(target_bin, "wb") as target:
-                                shutil.copyfileobj(extracted_f, target)
-                            os.chmod(target_bin, 0o755)
-                        break
-
-            if usable_ffmpeg(target_bin):
-                return target_bin
-        except Exception as exc:
-            print(f"[ytd] Automatic ffmpeg resolution skipped: {exc}", file=sys.stderr)
-        finally:
-            if os.path.exists(archive_path):
-                try:
-                    os.remove(archive_path)
-                except OSError:
-                    pass
-
+    url = ("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/"
+           f"ffmpeg-master-latest-{asset}")
+    names = ("ffprobe.exe" if windows else "ffprobe", get_ffmpeg_bin_name())
+    if status_callback:
+        status_callback("Setting up FFmpeg and FFprobe...")
+    try:
+        cache = Path(get_appdata_ffmpeg_dir())
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            stage = Path(tmp)
+            archive = stage / asset
+            req = urllib.request.Request(url, headers={"User-Agent": "ytd"})
+            with urllib.request.urlopen(req, timeout=60) as response, archive.open("wb") as out:
+                shutil.copyfileobj(response, out)
+            _extract_tools(archive, stage, names, windows)
+            if usable_ffmpeg(str(stage / names[1])):
+                for name in names:
+                    os.replace(stage / name, cache / name)
+                return str(cache / names[1])
+    except Exception as exc:
+        print(f"[ytd] Automatic FFmpeg setup failed: {exc}", file=sys.stderr)
     return None

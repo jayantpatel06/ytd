@@ -26,11 +26,15 @@
 - Video downloads up to 4K resolution
 - Audio-only extraction (MP3)
 - Full playlist support
-- Supports YouTube and all sites supported by yt-dlp
+- Supports YouTube and other yt-dlp extractors. Private, restricted, removed or temporarily blocked videos may be unavailable.
 
 ---
 
 ## Installation
+
+For Windows 10/11 x64, download the setup wizard below or use the portable EXE. Linux users can use the Bash installer or download the matching executable from [Releases](https://github.com/jayantpatel06/ytd/releases/latest). The links and one-line commands install the **published release**. For a local build, open the file in `dist/`.
+
+The first launch may take several seconds while the standalone app extracts its bundled programs. Allow space for temporary files, the media streams and the final file. Use a writable folder with enough free space. Linux needs a glibc-based system and an executable temporary directory. The GUI needs an X11 display or XWayland. Install `xdg-utils` for Play and Open Folder.
 
 ### Option 1: Install and open the app with one command
 
@@ -45,6 +49,8 @@ irm https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.ps1 | iex
 Find YouTube Downloader on the Desktop or Start menu, or run `ytd`. The executable lives in `%LOCALAPPDATA%\Programs\YTD`.
 
 **Linux x86-64 or ARM64 (Bash)**
+
+Standalone downloads are available for [Linux x86-64](https://github.com/jayantpatel06/ytd/releases/latest/download/ytd-linux-x86_64) and [Linux ARM64](https://github.com/jayantpatel06/ytd/releases/latest/download/ytd-linux-aarch64). For a manual download, make the file executable with `chmod +x` before launching it. To install automatically, run the command below.
 
 ```bash
 url=https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.sh; installer=$(if command -v curl >/dev/null; then curl -fsSL "$url"; else wget -qO- "$url"; fi) && bash -c "$installer" && export PATH="$HOME/.local/bin:$PATH"
@@ -72,16 +78,26 @@ Both apps include Python, Tk, yt-dlp, FFmpeg, FFprobe, Node.js and YouTube chall
 [Download ytd.exe](https://github.com/jayantpatel06/ytd/releases/latest/download/ytd.exe)
 
 - Single standalone executable; no installation required
-- Automatically creates a Desktop shortcut on first run
+- Tries to create a Desktop shortcut when opened in GUI mode. Move the EXE to its permanent folder first.
 
 ---
 
 ### Option 4: Run from Source
 
+Use Python 3.11 or newer with Tk. For Ubuntu or Debian desktops, install the matching `python3-venv`, `python3-tk` and `ffmpeg` packages. On Windows, include Tcl/Tk when installing Python. Put Node.js 24 on PATH for YouTube. Use FFmpeg and FFprobe from the same installation. If either is missing the app attempts a first-run download on supported systems.
+
 ```bash
 git clone https://github.com/jayantpatel06/ytd.git
 cd ytd
-pip install -r requirements.txt
+python -m venv .venv
+```
+
+Activate with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. On Linux use `python3` to create the environment if `python` is unavailable. Then run
+
+```bash
+python -m pip install .
+python -m pip check
+ytd --version
 ```
 
 Launch the GUI:
@@ -112,6 +128,10 @@ Run `ytd` or open the shortcut from your Desktop:
 ---
 
 ## CLI Usage
+
+Quote links containing `&` or other shell characters. Quality sets a maximum height for streams with known resolution. Try a higher limit if the site offers no matching stream. Video filenames include the media ID and height. Audio uses a separate name so conversion leaves downloaded videos intact. Matching existing files are reused. If a file is damaged, move it aside before retrying.
+
+Without FFmpeg the app can still download pre-merged media where available. MP3 conversion requires both FFmpeg and FFprobe. Cancellation takes effect at the next download progress update. A slow connection or an active conversion can delay it.
 
 ```text
 ytd [URL] [options]
@@ -162,14 +182,23 @@ ytd "https://youtube.com/playlist?list=PLXXX" --playlist -o D:\Playlists
 
 ## Building from Source
 
-Release builds run on Windows and native Linux x86-64 and ARM64 runners. To build locally, use Python 3.11 with Tk and put standalone FFmpeg, FFprobe and Node.js 24 binaries on PATH or in `assets/`. On Windows install `pywin32` as well.
+Release builds run on Windows and native Linux x86-64 and ARM64 runners. Build on the target OS and architecture using Python 3.11+ with Tk. Put standalone FFmpeg, FFprobe and Node.js 24 binaries on PATH or in `assets/`. On Windows install `pywin32` as well. The wizard uses [Inno Setup](https://jrsoftware.org/inno-setup/downloads).
 
 ```bash
-python -m pip install -r requirements.txt pyinstaller pillow
+python -m pip install -r requirements.txt pyinstaller
+python -m unittest discover -s tests -v
 python build_exe.py
 ```
 
-Run `dist/ytd.exe --check-bundle` on Windows or `dist/ytd --check-bundle` on a Linux desktop to test the packaged dependencies. The release workflow runs this check before publishing any artifacts. Manual workflow runs build and test without publishing. Pushing a version tag such as `v1.0.9` triggers publication after all three jobs pass.
+On Windows run `ISCC.exe installer.iss` after building the portable executable. The following checks use local media. Replace `dist/ytd.exe` with `dist/ytd` on Linux. Prefix GUI checks with `xvfb-run -a` on headless Linux runners.
+
+```bash
+python -m unittest discover -s tests -p smoke_gui.py
+dist/ytd.exe --check-bundle
+python tests/smoke_bundle.py dist/ytd.exe
+```
+
+The release workflow tests the installed Python command and standalone builds, including GUI startup, video merge, MP3 extraction, invalid inputs, and repeat downloads. Manual workflow runs and pull requests build and test without publishing. A matching version tag such as `v1.0.10` publishes after all three jobs pass. Before tagging, check a permitted public video and playlist against the live service. Offline tests cannot predict changes to external sites.
 
 ---
 

@@ -5,19 +5,23 @@ ytd/cli.py — Entry point for the ytd application (GUI and CLI).
 import argparse
 import os
 import sys
-from ytd.runtime import runtime_options
 
 
 def _attach_console():
-    """Attach to parent console on Windows when running from terminal."""
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            if ctypes.windll.kernel32.AttachConsole(-1):
-                sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")
-                sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    """Preserve redirected streams and give windowed libraries usable handles."""
+    if sys.platform == "win32" and (sys.stdout is None or sys.stderr is None):
+        import ctypes
+        ctypes.windll.kernel32.AttachConsole(-1)
+        for name in ("stdout", "stderr"):
+            if getattr(sys, name) is None:
+                try:
+                    stream = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+                except OSError:
+                    stream = open(os.devnull, "w", encoding="utf-8")
+                setattr(sys, name, stream)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
 
 def _get_icon_path() -> str:
@@ -53,7 +57,7 @@ def get_default_download_dir() -> str:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, sub_key) as key:
                 val, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
                 expanded = os.path.expandvars(val)
-                if os.path.isdir(expanded):
+                if os.path.isabs(expanded):
                     return os.path.abspath(expanded)
         except Exception:
             pass
@@ -69,17 +73,12 @@ def get_default_download_dir() -> str:
                         if line.startswith("XDG_DOWNLOAD_DIR="):
                             val = line.split("=", 1)[1].strip("\"'")
                             val = val.replace("$HOME", os.path.expanduser("~"))
-                            if os.path.isdir(val):
+                            if os.path.isabs(val):
                                 return os.path.abspath(val)
             except Exception:
                 pass
 
-    try:
-        downloads = os.path.join(os.path.expanduser("~"), "Downloads")
-        os.makedirs(downloads, exist_ok=True)
-        return os.path.abspath(downloads)
-    except Exception:
-        return os.path.abspath(".")
+    return os.path.join(os.path.expanduser("~"), "Downloads")
 
 
 def main():
@@ -105,91 +104,40 @@ def main():
     parser.add_argument("--check-bundle", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.check_bundle:
+        if not getattr(sys, "frozen", False):
+            parser.error("--check-bundle requires a standalone build")
         from ytd.runtime import check_bundle
         check_bundle()
         return
 
-    # Create desktop shortcut on first run
-    try:
-        from ytd.shortcut import ensure_shortcut
-        ensure_shortcut(icon_path=_get_icon_path())
-    except Exception:
-        pass
-
-    # Launch GUI when no URL is provided or --gui is requested
-    if args.gui or not args.url:
-        from ytd.gui import run_gui
-        run_gui()
+    if args.gui or args.url is None:
+        try:
+            from ytd.gui import run_gui
+            if sys.platform == "win32" and getattr(sys, "frozen", False):
+                from ytd.shortcut import ensure_shortcut
+                ensure_shortcut()
+            run_gui(url=args.url or "", quality=args.quality, audio=args.audio_only,
+                    playlist=args.playlist, folder=args.output)
+        except Exception as exc:
+            message = (f"Unable to open the desktop app. Check that Tk and a graphical "
+                       f"desktop are available, or use ytd URL from a terminal.\n{exc}")
+            print(message, file=sys.stderr)
+            if sys.platform == "win32" and getattr(sys, "frozen", False):
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, message, "YouTube Downloader", 0x10)
+            sys.exit(1)
         return
 
-    url = args.url.strip().strip('"\'<>')
-    if not (url.startswith("http://") or url.startswith("https://")):
-        if "youtube.com" in url or "youtu.be" in url or "." in url:
-            url = "https://" + url
-        else:
-            print("[ytd] Error: Invalid URL. Must start with http:// or https://", file=sys.stderr)
-            sys.exit(1)
-
-    output_dir = os.path.abspath(args.output) if args.output is not None else get_default_download_dir()
-
     try:
-        os.makedirs(output_dir, exist_ok=True)
-    except Exception as e:
-        print(f"[ytd] Error: Cannot create output directory '{output_dir}': {e}", file=sys.stderr)
-        sys.exit(1)
-
-    from yt_dlp import YoutubeDL
-    from ytd.ffmpeg_utils import download_ffmpeg_if_missing
-
-    ffmpeg_bin = download_ffmpeg_if_missing()
-
-    if args.audio_only:
-        fmt = "bestaudio/best"
-        if ffmpeg_bin:
-            postprocessors = [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }]
-        else:
-            postprocessors = []
-        merge_fmt = None
-    else:
-        if ffmpeg_bin:
-            fmt = f"bestvideo[height<={args.quality}]+bestaudio/best[height<={args.quality}]/best"
-            merge_fmt = "mp4"
-        else:
-            fmt = f"best[height<={args.quality}][ext=mp4]/best[height<={args.quality}]/best"
-            merge_fmt = None
-        postprocessors = []
-
-    out_template = os.path.join(output_dir, "%(title)s.%(ext)s")
-    ydl_opts = {
-        **runtime_options(),
-        "format": fmt,
-        "merge_output_format": merge_fmt,
-        "postprocessors": postprocessors,
-        "outtmpl": out_template,
-        "noplaylist": not args.playlist,
-        "windowsfilenames": True,
-        "trim_file_name": 160,
-        "retries": 10,
-        "fragment_retries": 10,
-        "file_access_retries": 5,
-        "socket_timeout": 30,
-        "continuedl": True,
-        "geo_bypass": True,
-    }
-    if ffmpeg_bin:
-        ydl_opts["ffmpeg_location"] = ffmpeg_bin
-
-    print(f"[ytd] Downloading: {url}")
-    print(f"[ytd] Quality: {'audio-only (MP3)' if args.audio_only else args.quality + 'p'} -> {output_dir}")
-
-    try:
-        with YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
-        print("[ytd] Done.")
+        from ytd.download import download
+        if args.output == "":
+            parser.error("Provide an output folder or use -o . for the current directory.")
+        target = download(args.url, args.output or get_default_download_dir(), args.quality,
+                          args.audio_only, args.playlist)
+        print(f"[ytd] Saved: {target}")
+    except KeyboardInterrupt:
+        print("[ytd] Download cancelled.", file=sys.stderr)
+        sys.exit(130)
     except Exception as exc:
         print(f"[ytd] Error: {exc}", file=sys.stderr)
         sys.exit(1)

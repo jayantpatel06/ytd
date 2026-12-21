@@ -1,5 +1,6 @@
 """Build a standalone Windows or Linux application with PyInstaller."""
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -9,18 +10,21 @@ import sys
 
 
 def build():
+    os.chdir(Path(__file__).resolve().parent)
     windows = sys.platform == "win32"
     suffix = ".exe" if windows else ""
     if not importlib.util.find_spec("yt_dlp_ejs"):
         sys.exit("Install yt-dlp[default] to include YouTube challenge scripts.")
 
     cmd = [
-        sys.executable, "-m", "PyInstaller", "--onefile", "--name", "ytd",
+        sys.executable, "-m", "PyInstaller", "--onefile", "--name", "ytd", "--noupx",
         "--collect-all", "customtkinter", "--collect-all", "yt_dlp_ejs",
         "--hidden-import", "darkdetect",
         f"--add-data=assets/ytd_icon.png{os.pathsep}assets",
     ]
     if windows:
+        if not importlib.util.find_spec("win32com"):
+            sys.exit("Install pywin32 to build Windows desktop shortcuts.")
         cmd += [
             "--noconsole", "--icon", "assets/ytd_icon.ico",
             f"--add-data=assets/ytd_icon.ico{os.pathsep}assets",
@@ -37,6 +41,10 @@ def build():
             path = Path(system_path).resolve()
         cmd.append(f"--add-binary={path}{os.pathsep}.")
     subprocess.run([*cmd, "ytd/cli.py"], check=True)
+    executable = Path("dist", "ytd" + suffix)
+    with executable.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    Path(str(executable) + ".sha256").write_text(digest, encoding="ascii")
 
 
 if __name__ == "__main__":

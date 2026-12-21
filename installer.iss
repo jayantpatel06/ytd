@@ -2,7 +2,7 @@
 ; Generates: ytd-setup.exe (traditional Windows Setup Wizard)
 
 #define MyAppName "YouTube Downloader"
-#define MyAppVersion "1.0.9"
+#define MyAppVersion "1.0.10"
 #define MyAppPublisher "YTD"
 #define MyAppURL "https://github.com/jayantpatel06/ytd"
 #define MyAppExeName "ytd.exe"
@@ -20,10 +20,13 @@ DisableProgramGroupPage=yes
 OutputDir=dist
 OutputBaseFilename=ytd-setup
 SetupIconFile=assets\ytd_icon.ico
-Compression=lzma2/ultra64
+; PyInstaller already compresses the large standalone executable.
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ChangesEnvironment=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -33,27 +36,49 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "addtopath"; Description: "Add 'ytd' to PATH (so you can use it in terminal)"; GroupDescription: "System Integration"
 
 [Files]
-Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion nocompression
 Source: "assets\ytd_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\ytd_icon.ico"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\ytd_icon.ico"; Tasks: desktopicon
 
-[Registry]
-Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}')); Tasks: addtopath
-
 [Code]
-function NeedsAddPath(Param: string): boolean;
+procedure CurStepChanged(CurStep: TSetupStep);
 var
-  OrigPath: string;
+  UserPath, AppDir: string;
 begin
-  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath)
-  then begin
-    Result := True;
-    exit;
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('addtopath') then exit;
+  AppDir := ExpandConstant('{app}');
+  UserPath := '';
+  if RegValueExists(HKCU, 'Environment', 'Path') and
+     not RegQueryStringValue(HKCU, 'Environment', 'Path', UserPath) then exit;
+  if Pos(';' + Uppercase(AppDir) + ';', ';' + Uppercase(UserPath) + ';') = 0 then begin
+    if (UserPath <> '') and (Copy(UserPath, Length(UserPath), 1) <> ';') then
+      UserPath := UserPath + ';';
+    if RegWriteExpandStringValue(HKCU, 'Environment', 'Path', UserPath + AppDir) then
+      RegWriteStringValue(HKCU, 'Software\YTD', 'AddedPath', AppDir);
   end;
-  Result := Pos(';' + UpperCase(Param) + ';', ';' + UpperCase(OrigPath) + ';') = 0;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  UserPath, AppDir: string;
+begin
+  if CurUninstallStep <> usPostUninstall then exit;
+  if not RegQueryStringValue(HKCU, 'Software\YTD', 'AddedPath', AppDir) then exit;
+  if CompareText(AppDir, ExpandConstant('{app}')) <> 0 then exit;
+  if RegQueryStringValue(HKCU, 'Environment', 'Path', UserPath) then begin
+    UserPath := ';' + UserPath + ';';
+    if StringChangeEx(UserPath, ';' + AppDir + ';', ';', True) > 0 then begin
+      if Length(UserPath) <= 2 then
+        RegDeleteValue(HKCU, 'Environment', 'Path')
+      else
+        RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Copy(UserPath, 2, Length(UserPath) - 2));
+    end;
+  end;
+  RegDeleteValue(HKCU, 'Software\YTD', 'AddedPath');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\YTD');
 end;
 
 [Run]

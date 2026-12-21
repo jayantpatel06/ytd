@@ -33,15 +33,30 @@ done
 run_install() {
     PATH="$work/bin" bash install.sh
 }
+if [[ $# == 1 ]]; then
+    export arch
+    arch=$(uname -m)
+    cp "$1" "$1.sha256" "$fixtures/"
+    run_install
+    test -L "$HOME/.local/bin/ytd"
+    cmp "$1" "$HOME/.local/bin/ytd"
+    "$HOME/.local/bin/ytd" --version
+    exit 0
+fi
 export arch=x86_64
 run_install
 test "$("$HOME/.local/bin/ytd" --version)" = ytd-test
 test -f "$HOME/Desktop/ytd.desktop"
+grep -Fq 'ytd" --gui %u' "$HOME/Desktop/ytd.desktop"
 rm "$work/bin/curl"
 export arch=aarch64
 run_install
 test "$(grep -c 'export PATH' "$HOME/.bashrc")" = 1
 echo broken > "$fixtures/ytd-linux-aarch64"
+if run_install; then exit 1; fi
+test "$("$HOME/.local/bin/ytd" --version)" = ytd-test
+printf '#!/bin/sh\nexit 1\n' > "$fixtures/ytd-linux-aarch64"
+sha256sum "$fixtures/ytd-linux-aarch64" | cut -d ' ' -f1 > "$fixtures/ytd-linux-aarch64.sha256"
 if run_install; then exit 1; fi
 test "$("$HOME/.local/bin/ytd" --version)" = ytd-test
 export arch=unsupported

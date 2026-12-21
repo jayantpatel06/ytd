@@ -5,14 +5,15 @@ ytd/gui.py — Modern desktop GUI for YouTube Downloader powered by CustomTkinte
 import os
 import subprocess
 import sys
-from ytd.runtime import runtime_options
+from queue import Empty, SimpleQueue
+from time import monotonic
+from pathlib import Path
 import threading
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
-from yt_dlp import YoutubeDL
+from ytd.download import download, normalize_url
 from ytd import __version__
-from ytd.ffmpeg_utils import download_ffmpeg_if_missing
 from ytd.updater import (
     apply_update_and_restart,
     check_for_updates_async,
@@ -20,9 +21,15 @@ from ytd.updater import (
 )
 
 
-class DownloadCancelledError(Exception):
-    """Raised when the user cancels an in-progress download."""
-    pass
+def _open_linux(path):
+    env = os.environ.copy()
+    if getattr(sys, "frozen", False):
+        # PyInstaller prepends its private libraries to the system search path.
+        if "LD_LIBRARY_PATH_ORIG" in env:
+            env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    subprocess.Popen(["xdg-open", path], env=env)
 
 
 def open_media(filepath: str):
@@ -32,12 +39,18 @@ def open_media(filepath: str):
         return
     try:
         norm_path = os.path.abspath(os.path.normpath(filepath))
+        if Path(norm_path).suffix.lower() not in {
+            ".mp4", ".m4v", ".webm", ".mkv", ".mov", ".avi", ".flv", ".ts", ".ogg",
+            ".mp3", ".m4a", ".opus", ".wav", ".aac", ".flac", ".oga", ".ogv",
+        }:
+            messagebox.showerror("Playback Error", "Use Open Folder to inspect this file type.")
+            return
         if sys.platform == "win32":
             os.startfile(norm_path)
         elif sys.platform == "darwin":
             subprocess.Popen(["open", norm_path])
         else:
-            subprocess.Popen(["xdg-open", norm_path])
+            _open_linux(norm_path)
     except Exception as exc:
         messagebox.showerror("Playback Error", f"Unable to open media: {exc}")
 
@@ -54,7 +67,7 @@ def open_folder(filepath: str):
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", norm_path])
         else:
-            subprocess.Popen(["xdg-open", os.path.dirname(norm_path)])
+            _open_linux(os.path.dirname(norm_path))
     except Exception as exc:
         messagebox.showerror("Error", f"Unable to open destination folder: {exc}")
 
@@ -69,7 +82,7 @@ def _format_display_path(path: str, max_len: int = 40) -> str:
     return norm[:15] + "..." + norm[-(max_len - 18):]
 
 
-def run_gui():
+def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None, check=False):
     # Use native Windows 11 system appearance (Dark or Light automatically)
     ctk.set_appearance_mode("System")
     ctk.set_default_color_theme("blue")
@@ -81,10 +94,22 @@ def run_gui():
 
     from ytd.cli import _get_icon_path, get_default_download_dir
 
-    default_dir = get_default_download_dir()
+    default_dir = os.path.abspath(os.path.expanduser(folder)) if folder else get_default_download_dir()
     download_dir = {"path": default_dir}
     is_downloading = {"active": False}
-    cancel_requested = {"active": False}
+    cancel_requested = threading.Event()
+    closing = threading.Event()
+    pending_update = {"path": ""}
+    events = SimpleQueue()
+
+    def process_events():
+        while not closing.is_set():
+            try:
+                callback = events.get_nowait()
+            except Empty:
+                root.after(40, process_events)
+                break
+            callback()
     last_downloaded_file = {"path": ""}
 
     # Set window icon
@@ -97,28 +122,28 @@ def run_gui():
 
     # Thread-safe UI update helpers
     def set_status(text: str):
-        root.after(0, lambda: status_label.configure(text=text))
+        events.put(lambda: status_label.configure(text=text))
 
     def set_progress(value: float):
-        root.after(0, lambda: progress_bar.set(max(0.0, min(1.0, value / 100.0))))
+        events.put(lambda: progress_bar.set(max(0.0, min(1.0, value / 100.0))))
 
     def set_action_btn(text: str, state: str = "normal"):
         color = "#dc2626" if text == "Cancel" else ("#0067c0" if text == "Download" else "#64748b")
         hover = "#ef4444" if text == "Cancel" else "#1975c5"
-        root.after(0, lambda: action_btn.configure(text=text, state=state, fg_color=color, hover_color=hover))
+        events.put(lambda: action_btn.configure(text=text, state=state, fg_color=color, hover_color=hover))
 
     def show_play_btn(is_audio: bool = False):
         btn_text = "▶ Play Audio" if is_audio else "▶ Play Video"
         def _show():
             play_btn.configure(text=btn_text)
             completed_frame.pack(after=status_label, pady=(4, 10))
-        root.after(0, _show)
+        events.put(_show)
 
     def hide_play_btn():
-        root.after(0, lambda: completed_frame.pack_forget())
+        events.put(lambda: completed_frame.pack_forget())
 
     def show_error(title: str, message: str):
-        root.after(0, lambda: messagebox.showerror(title, message))
+        events.put(lambda: messagebox.showerror(title, message))
 
     # In-app self-update banner
     def show_update_banner(tag_name: str, download_url: str, expected_hash: str):
@@ -136,13 +161,17 @@ def run_gui():
             )
             lbl.pack(side="left", padx=14, pady=4)
 
-            ready_temp_path = {"path": ""}
-
             def on_update_click():
-                if ready_temp_path["path"]:
+                if is_downloading["active"]:
+                    messagebox.showinfo("Update", "Finish or cancel the current download first.")
+                    return
+                if pending_update["path"]:
                     try:
-                        apply_update_and_restart(ready_temp_path["path"])
+                        apply_update_and_restart(pending_update["path"])
                     except OSError as exc:
+                        if not Path(pending_update["path"]).exists():
+                            pending_update["path"] = ""
+                            update_btn.configure(text="Retry")
                         show_error("Update failed", str(exc))
                     return
 
@@ -155,13 +184,17 @@ def run_gui():
                 text_var.set("Downloading update... 0%")
 
                 def on_progress(pct: float):
-                    root.after(0, lambda: text_var.set(f"Downloading update... {pct:.0f}%"))
+                    if closing.is_set():
+                        raise InterruptedError("Window closed")
+                    events.put(lambda: text_var.set(f"Downloading update... {pct:.0f}%"))
 
                 def on_complete(temp_path: str):
-                    ready_temp_path["path"] = temp_path
-                    root.after(0, lambda: text_var.set(f"Version {tag_name} ready."))
-                    root.after(
-                        0,
+                    pending_update["path"] = temp_path
+                    if closing.is_set():
+                        Path(temp_path).unlink(missing_ok=True)
+                        return
+                    events.put(lambda: text_var.set(f"Version {tag_name} ready."))
+                    events.put(
                         lambda: update_btn.configure(
                             text="Restart Now",
                             state="normal",
@@ -171,8 +204,9 @@ def run_gui():
                     )
 
                 def on_err(_err_msg: str):
-                    root.after(0, lambda: text_var.set("Update failed."))
-                    root.after(0, lambda: update_btn.configure(text="Retry", state="normal"))
+                    show_error("Update failed", _err_msg)
+                    events.put(lambda: text_var.set("Update failed."))
+                    events.put(lambda: update_btn.configure(text="Retry", state="normal"))
 
                 threading.Thread(
                     target=download_update_stream,
@@ -192,7 +226,7 @@ def run_gui():
             )
             update_btn.pack(side="right", padx=14, pady=4)
 
-        root.after(0, _build)
+        events.put(_build)
 
     def on_play_click():
         target = last_downloaded_file.get("path")
@@ -219,186 +253,65 @@ def run_gui():
 
     def on_action_click():
         if is_downloading["active"]:
-            cancel_requested["active"] = True
-            set_status("Cancelling download...")
+            cancel_requested.set()
+            set_status("Cancelling after the current operation...")
             set_action_btn("Cancelling...", state="disabled")
-        else:
-            url = url_entry.get().strip().strip('"\'<>')
-            if not url:
-                messagebox.showerror("Error", "Please enter a valid video or playlist link.")
-                return
+            return
 
-            # Auto-prepend https:// if omitted
-            if not (url.startswith("http://") or url.startswith("https://")):
-                if "youtube.com" in url or "youtu.be" in url or "." in url:
-                    url = "https://" + url
-                else:
-                    messagebox.showerror("Error", "URL must start with http:// or https://")
-                    return
-
-            out_dir = download_dir["path"] or "."
-            try:
-                os.makedirs(out_dir, exist_ok=True)
-                test_f = os.path.join(out_dir, ".ytd_test_write")
-                with open(test_f, "w") as f:
-                    f.write("ok")
-                os.remove(test_f)
-            except Exception as e:
-                show_error("Folder Error", f"Cannot write to selected destination folder:\n{e}")
-                return
-
-            hide_play_btn()
-            last_downloaded_file["path"] = ""
-            is_downloading["active"] = True
-            cancel_requested["active"] = False
-            t = threading.Thread(target=perform_download, args=(url,), daemon=True)
-            t.start()
-
-    def perform_download(url: str):
-        quality = quality_var.get()
-        is_audio = audio_only_var.get()
-        out_dir = download_dir["path"] or "."
-        out_template = os.path.join(out_dir, "%(title)s.%(ext)s")
-
+        try:
+            link = normalize_url(url_entry.get())
+        except ValueError as exc:
+            messagebox.showerror("Invalid link", str(exc))
+            return
+        # Read all Tk variables on the GUI thread before starting the worker.
+        args = (link, download_dir["path"], quality_var.get(), audio_only_var.get(), playlist_var.get())
+        is_downloading["active"] = True
+        cancel_requested.clear()
+        hide_play_btn()
+        last_downloaded_file["path"] = ""
         set_progress(0)
         set_status("Starting download...")
         set_action_btn("Cancel")
-        hide_play_btn()
-        last_downloaded_file["path"] = ""
+        threading.Thread(target=perform_download, args=args, daemon=True).start()
 
-        downloaded_files = []
-        fallback_files = []
+    def perform_download(link, out_dir, height, is_audio, include_playlist):
+        last_refresh = 0
 
-        def post_hook(filepath: str):
-            if filepath:
-                downloaded_files.append(os.path.abspath(filepath))
-
-        def progress_hook(d):
-            if cancel_requested["active"]:
-                raise DownloadCancelledError()
-
-            if d.get("status") == "downloading":
-                raw = str(d.get("_percent_str", "0%")).replace("%", "").strip()
-                try:
-                    pct = float(raw)
-                except ValueError:
-                    pct = 0.0
-                set_progress(pct)
-                speed = d.get("_speed_str", "")
-                eta = d.get("_eta_str", "")
-                set_status(f"Downloading... {pct:.1f}%  {speed}  ETA {eta}")
-            elif d.get("status") == "finished":
-                if ffmpeg_bin:
-                    set_status("Extracting audio..." if is_audio else "Merging video and audio...")
-                fname = d.get("filename")
-                if fname:
-                    fallback_files.append(os.path.abspath(fname))
-
-        ffmpeg_bin = download_ffmpeg_if_missing(set_status)
-
-        if is_audio:
-            fmt = "bestaudio/best"
-            if ffmpeg_bin:
-                postprocessors = [{
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }]
-            else:
-                postprocessors = []
-            merge_fmt = None
-        else:
-            if ffmpeg_bin:
-                fmt = f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best"
-                merge_fmt = "mp4"
-            else:
-                # If FFmpeg is unavailable, fall back to pre-merged streams to prevent failure
-                fmt = f"best[height<={quality}][ext=mp4]/best[height<={quality}]/best"
-                merge_fmt = None
-            postprocessors = []
-
-        ydl_opts = {
-            **runtime_options(),
-            "format": fmt,
-            "merge_output_format": merge_fmt,
-            "postprocessors": postprocessors,
-            "progress_hooks": [progress_hook],
-            "post_hooks": [post_hook],
-            "outtmpl": out_template,
-            "noplaylist": not playlist_var.get(),
-            "quiet": True,
-            "no_warnings": True,
-            # Robustness & error avoidance options
-            "windowsfilenames": True,
-            "trim_file_name": 160,
-            "retries": 10,
-            "fragment_retries": 10,
-            "file_access_retries": 5,
-            "socket_timeout": 30,
-            "continuedl": True,
-            "geo_bypass": True,
-        }
-        if ffmpeg_bin:
-            ydl_opts["ffmpeg_location"] = ffmpeg_bin
+        def progress_hook(data):
+            nonlocal last_refresh
+            if cancel_requested.is_set():
+                raise RuntimeError("Download cancelled.")
+            if data.get("status") == "finished":
+                set_status("Processing media...")
+            elif data.get("status") == "downloading" and monotonic() - last_refresh >= 0.1:
+                last_refresh = monotonic()
+                total = data.get("total_bytes") or data.get("total_bytes_estimate")
+                speed = data.get("_speed_str", "")
+                eta = data.get("_eta_str", "")
+                if total:
+                    pct = min(100, (data.get("downloaded_bytes") or 0) / total * 100)
+                    set_progress(pct)
+                    set_status(f"Downloading... {pct:.1f}%  {speed}  ETA {eta}")
+                else:
+                    set_status(f"Downloading... {speed}")
 
         try:
-            with YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
-
-            # Resolve the downloaded file path
-            chosen_file = None
-            candidate_exts = (".mp3", ".m4a", ".mp4") if is_audio else (".mp4", ".mkv", ".webm")
-            for p in reversed(downloaded_files):
-                if os.path.exists(p):
-                    chosen_file = p
-                    break
-                base, _ = os.path.splitext(p)
-                for ext in candidate_exts:
-                    if os.path.exists(base + ext):
-                        chosen_file = base + ext
-                        break
-                if chosen_file:
-                    break
-
-            if not chosen_file:
-                for p in reversed(fallback_files):
-                    if os.path.exists(p):
-                        chosen_file = p
-                        break
-                    base, _ = os.path.splitext(p)
-                    for ext in candidate_exts:
-                        if os.path.exists(base + ext):
-                            chosen_file = base + ext
-                            break
-                    if chosen_file:
-                        break
-
-            if chosen_file:
-                last_downloaded_file["path"] = chosen_file
-                show_play_btn(is_audio=is_audio)
-
+            file = download(link, out_dir, height, is_audio, include_playlist,
+                            status=set_status, progress=progress_hook, cancelled=cancel_requested.is_set)
+            events.put(lambda: last_downloaded_file.update(path=str(file)))
+            show_play_btn(is_audio)
             set_progress(100)
             set_status("Download completed.")
-        except DownloadCancelledError:
-            set_progress(0)
-            set_status("Download cancelled.")
-            hide_play_btn()
         except Exception as exc:
-            if cancel_requested["active"]:
-                set_progress(0)
+            set_progress(0)
+            if cancel_requested.is_set():
                 set_status("Download cancelled.")
             else:
-                err_msg = str(exc)
-                if "ERROR:" in err_msg:
-                    err_msg = err_msg.split("ERROR:", 1)[1].strip()
-                if "Traceback" in err_msg:
-                    err_msg = err_msg.split("Traceback", 1)[0].strip()
-                show_error("Download Failed", err_msg)
+                err_msg = str(exc).removeprefix("ERROR:").strip()
+                show_error("Download Failed", err_msg or "Check your connection and try again.")
                 set_status("Download failed.")
-            hide_play_btn()
         finally:
-            is_downloading["active"] = False
-            cancel_requested["active"] = False
+            events.put(lambda: is_downloading.update(active=False))
             set_action_btn("Download")
 
     def choose_directory():
@@ -414,8 +327,17 @@ def run_gui():
             dir_label.configure(text=_format_display_path(norm_path))
 
     def on_window_close():
-        if is_downloading["active"]:
-            cancel_requested["active"] = True
+        if is_downloading["active"] and not messagebox.askyesno(
+            "Download in progress", "Cancel the download and close the app?"
+        ):
+            return
+        closing.set()
+        cancel_requested.set()
+        if pending_update["path"]:
+            try:
+                Path(pending_update["path"]).unlink(missing_ok=True)
+            except OSError:
+                pass
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", on_window_close)
@@ -447,6 +369,9 @@ def run_gui():
     )
     url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
+    if url:
+        url_entry.insert(0, url)
+
     paste_btn = ctk.CTkButton(
         url_frame,
         text="Paste",
@@ -465,7 +390,7 @@ def run_gui():
     q_label = ctk.CTkLabel(opt_frame, text="Quality:", font=("Segoe UI", 12))
     q_label.pack(side="left", padx=(0, 6))
 
-    quality_var = ctk.StringVar(value="1080")
+    quality_var = ctk.StringVar(value=quality)
     quality_dd = ctk.CTkComboBox(
         opt_frame,
         variable=quality_var,
@@ -483,7 +408,7 @@ def run_gui():
         else:
             quality_dd.configure(state="readonly")
 
-    audio_only_var = ctk.BooleanVar(value=False)
+    audio_only_var = ctk.BooleanVar(value=audio)
     audio_cb = ctk.CTkCheckBox(
         opt_frame,
         text="Audio only (MP3)",
@@ -494,7 +419,8 @@ def run_gui():
     )
     audio_cb.pack(side="left", padx=(0, 12))
 
-    playlist_var = ctk.BooleanVar(value=False)
+    on_audio_only_toggle()
+    playlist_var = ctk.BooleanVar(value=playlist)
     playlist_cb = ctk.CTkCheckBox(
         opt_frame,
         text="Download playlist",
@@ -579,6 +505,13 @@ def run_gui():
     )
     folder_btn.pack(side="left", padx=8)
 
+    if check:
+        root.withdraw()
+        root.update_idletasks()
+        root.destroy()
+        return
+
+    root.after(40, process_events)
     # Background update check (non-blocking)
     threading.Thread(
         target=check_for_updates_async,

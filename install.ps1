@@ -28,6 +28,10 @@
         if ($actual -ne $expected) {
             throw "Download checksum mismatch. Keeping your previous installation."
         }
+        $probe = Start-Process -FilePath $stage -ArgumentList "--version" -PassThru -WindowStyle Hidden
+        if (-not $probe.WaitForExit(120000) -or $probe.ExitCode -ne 0) {
+            throw "The downloaded app could not start. Check available disk space and Windows compatibility. Keeping your previous installation."
+        }
         if (Test-Path -LiteralPath $exe) {
             if (Get-Process ytd -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) {
                 throw "Close YouTube Downloader and run the command again to update it."
@@ -43,20 +47,27 @@
         }
     }
 
-    $ws = New-Object -ComObject WScript.Shell
     foreach ($folder in "Desktop", "Programs") {
-        $location = [Environment]::GetFolderPath($folder)
-        if ($location) {
+        try {
+            $location = [Environment]::GetFolderPath($folder)
+            if (!$location) { continue }
+            $ws = New-Object -ComObject WScript.Shell
             $link = $ws.CreateShortcut((Join-Path $location "YouTube Downloader.lnk"))
             $link.TargetPath = $exe
             $link.WorkingDirectory = $dir
             $link.IconLocation = "$exe,0"
             $link.Save()
+        } catch {
+            Write-Warning "Installed the app, but could not create the $folder shortcut. You can run $exe."
         }
     }
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (($userPath -split ";") -notcontains $dir) {
-        [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir".Trim(";"), "User")
+        try {
+            [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir".Trim(";"), "User")
+        } catch {
+            Write-Warning "Could not save PATH. Run $exe directly in new terminals."
+        }
     }
     if (($env:Path -split ";") -notcontains $dir) {
         $env:Path += ";$dir"
@@ -64,6 +75,6 @@
 
     Write-Host "Installed $exe. Open YouTube Downloader from Start or run ytd."
     if ($env:YTD_NO_LAUNCH -ne "1") {
-        Start-Process -FilePath $exe -ArgumentList "--gui" -WorkingDirectory $dir
+        Start-Process -FilePath $exe -ArgumentList "--gui" -WorkingDirectory $dir -WindowStyle Normal
     }
 }

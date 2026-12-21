@@ -10,6 +10,27 @@ from ytd import updater
 
 
 class UpdateTests(TestCase):
+    @patch.object(updater.sys, "frozen", True, create=True)
+    @patch.object(updater.sys, "platform", "linux")
+    @patch.object(updater.subprocess, "Popen", side_effect=OSError("cannot start"))
+    def test_restore_after_failed_restart(self, popen):
+        with tempfile.TemporaryDirectory() as folder:
+            current, new = Path(folder, "app"), Path(folder, "new")
+            current.write_bytes(b"old")
+            new.write_bytes(b"new")
+            with patch.object(updater.sys, "executable", str(current)), self.assertRaises(OSError):
+                updater.apply_update_and_restart(str(new))
+            self.assertEqual(current.read_bytes(), b"old")
+            self.assertEqual(list(Path(folder).iterdir()), [current])
+
+    @patch.object(updater.urllib.request, "urlopen")
+    def test_ignore_bad_release_metadata(self, urlopen):
+        callback = Mock()
+        for tag in (None, "preview", "v100.0.0-rc1", "v2"):
+            urlopen.return_value = io.BytesIO(json.dumps({"tag_name": tag}).encode())
+            updater.check_for_updates_async("1.0.9", callback)
+        callback.assert_not_called()
+
     @patch.object(updater.sys, "platform", "linux")
     @patch.object(updater.urllib.request, "urlopen")
     def test_only_matching_architecture(self, urlopen):

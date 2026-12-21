@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ytd"
-version = "1.0.9"
+version = "1.0.10"
 description = "A simple YouTube / multi-site video downloader with both a GUI and a CLI, powered by yt-dlp."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 keywords = ["youtube", "downloader", "yt-dlp", "video", "gui", "cli"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "yt-dlp[default]>=2026.10.26",
     "customtkinter>=5.2.0",
+    "pillow>=10",
 ]
 
 # Windows-only optional dep for desktop shortcut creation
