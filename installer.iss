@@ -47,32 +47,22 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 var
   LegacyPath: Boolean;
 
-procedure RememberLegacyPath;
-var
-  Shell, Link: Variant;
-  FileName: string;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  { Older scripts added this exact path and Start menu shortcut without
-    registration. Only adopt it when both still point to the legacy EXE. }
-  LegacyPath := False;
-  FileName := ExpandConstant('{app}\{#MyAppExeName}');
-  if not FileExists(FileName) or FileExists(ExpandConstant('{app}\unins000.exe')) or
-     (CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\YTD')) <> 0)
-     then exit;
-  try
-    Shell := CreateOleObject('WScript.Shell');
-    Link := Shell.CreateShortcut(ExpandConstant('{autoprograms}\{#MyAppName}.lnk'));
-    LegacyPath := CompareText(Link.TargetPath, FileName) = 0;
-  except
-    Log('Could not verify legacy shortcut. Leaving existing PATH ownership unchanged.');
-  end;
+  Result := '';
+  { Identify the old script's per-user layout before Setup creates any files. }
+  LegacyPath :=
+    (CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\YTD')) = 0) and
+    FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
+    not FileExists(ExpandConstant('{app}\unins000.exe')) and
+    (FileExists(ExpandConstant('{userprograms}\{#MyAppName}.lnk')) or
+     FileExists(ExpandConstant('{userdesktop}\{#MyAppName}.lnk')));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   UserPath, AppDir: string;
 begin
-  if CurStep = ssInstall then RememberLegacyPath;
   if CurStep <> ssPostInstall then exit;
   AppDir := ExpandConstant('{app}');
   UserPath := '';
@@ -91,13 +81,16 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserPath, AppDir: string;
+  Entry: Integer;
 begin
   if CurUninstallStep <> usPostUninstall then exit;
   if not RegQueryStringValue(HKCU, 'Software\YTD', 'AddedPath', AppDir) then exit;
   if CompareText(AppDir, ExpandConstant('{app}')) <> 0 then exit;
   if RegQueryStringValue(HKCU, 'Environment', 'Path', UserPath) then begin
     UserPath := ';' + UserPath + ';';
-    if StringChangeEx(UserPath, ';' + AppDir + ';', ';', True) > 0 then begin
+    Entry := Pos(';' + Uppercase(AppDir) + ';', Uppercase(UserPath));
+    if Entry > 0 then begin
+      Delete(UserPath, Entry, Length(AppDir) + 1);
       if Length(UserPath) <= 2 then
         RegDeleteValue(HKCU, 'Environment', 'Path')
       else

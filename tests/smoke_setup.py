@@ -59,13 +59,15 @@ def exercise():
         shortcut.TargetPath = str(app / "ytd.exe")
         shortcut.Save()
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as env:
-            winreg.SetValueEx(env, "Path", 0, winreg.REG_EXPAND_SZ, (before + ";" + str(app)).strip(";"))
+            winreg.SetValueEx(env, "Path", 0, winreg.REG_EXPAND_SZ, before + ";" + str(app))
         subprocess.run([setup[0], *flags], timeout=180, check=True)
         assert user_path().split(";").count(str(app)) == 1
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\YTD") as key:
+            assert Path(winreg.QueryValueEx(key, "AddedPath")[0]) == app, "Legacy PATH ownership not recorded"
         uninstaller, = app.glob("unins*.exe")
         subprocess.run([uninstaller, *flags], timeout=150, check=True)
         assert not link.exists() and not (app / "ytd.exe").exists()
-        assert user_path().rstrip(";") == before.rstrip(";")
+        assert user_path().rstrip(";") == before.rstrip(";"), "Legacy PATH entry not removed"
 
 
 if __name__ == "__main__":
