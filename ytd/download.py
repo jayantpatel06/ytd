@@ -1,8 +1,8 @@
 """Download policy shared by the desktop and command-line interfaces."""
 
 import os
-from pathlib import Path
 import tempfile
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from yt_dlp import YoutubeDL
@@ -98,6 +98,8 @@ def download_options(folder, quality, audio, playlist, ffmpeg):
 
 def download(url, folder, quality, audio, playlist, *, status=None, progress=None, cancelled=None):
     url = normalize_url(url)
+    if cancelled and cancelled():
+        raise InterruptedError("Download cancelled.")
     folder = prepare_destination(folder)
     ffmpeg = download_ffmpeg_if_missing(status)
     if cancelled and cancelled():

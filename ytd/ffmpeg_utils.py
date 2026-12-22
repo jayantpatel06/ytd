@@ -9,9 +9,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from pathlib import Path
 import urllib.request
 import zipfile
+from pathlib import Path
 
 
 def get_ffmpeg_bin_name() -> str:
@@ -23,12 +23,9 @@ def get_appdata_ffmpeg_dir() -> str:
     """Return local application data directory for cached ffmpeg binary."""
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        target_dir = os.path.join(base, "ytd", "bin")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-        target_dir = os.path.join(base, "ytd", "bin")
-    os.makedirs(target_dir, exist_ok=True)
-    return target_dir
+    return os.path.join(base, "ytd", "bin")
 
 
 def usable_ffmpeg(path: str) -> bool:
@@ -54,18 +51,13 @@ def find_ffmpeg() -> str | None:
     """Skip broken bundles and partial downloads before trying the system copy."""
     name = get_ffmpeg_bin_name()
     if getattr(sys, "frozen", False):
-        for folder in (getattr(sys, "_MEIPASS", None), os.path.dirname(sys.executable)):
-            if folder:
-                candidate = os.path.join(folder, name)
-                if usable_ffmpeg(candidate):
-                    return candidate
+        candidate = os.path.join(sys._MEIPASS, name)
+        if usable_ffmpeg(candidate):
+            return candidate
 
-    try:
-        cached = os.path.join(get_appdata_ffmpeg_dir(), name)
-        if usable_ffmpeg(cached):
-            return cached
-    except OSError:
-        pass
+    cached = os.path.join(get_appdata_ffmpeg_dir(), name)
+    if usable_ffmpeg(cached):
+        return cached
 
     found = shutil.which("ffmpeg")
     if found and usable_ffmpeg(found):
@@ -112,6 +104,7 @@ def download_ffmpeg_if_missing(status_callback=None) -> str | None:
         status_callback("Setting up FFmpeg and FFprobe...")
     try:
         cache = Path(get_appdata_ffmpeg_dir())
+        cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             stage = Path(tmp)
             archive = stage / asset

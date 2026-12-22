@@ -38,19 +38,25 @@ jobs:
       - name: Install developer package and build tools
         run: python -m pip install . pyinstaller
       - run: python -m pip check
-      - name: Check package and tag versions
+      - name: Check Python code
+        run: |
+          python -m pip install ruff==0.17.8
+          python -m ruff check ytd tests build_exe.py
+      - name: Check installed modules and release versions
         shell: python
         run: |
-          from importlib.metadata import version
+          from importlib.metadata import files, version
+          from pathlib import Path
           import os
           from ytd import __version__
           assert version("ytd") == __version__
+          installed = {p.as_posix() for p in files("ytd") if p.suffix == ".py" and p.parts[0] == "ytd"}
+          sources = {p.as_posix() for p in Path("ytd").rglob("*.py")}
+          assert installed == sources, installed ^ sources
           if os.environ["GITHUB_REF_TYPE"] == "tag":
               assert os.environ["GITHUB_REF_NAME"] == "v" + __version__
       - if: runner.os == 'Windows'
         run: |
-          python -m pip install pywin32
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
           Invoke-WebRequest $url -OutFile compiler.exe
           if ((Get-FileHash compiler.exe).Hash -ne '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0') {
@@ -115,6 +121,9 @@ jobs:
           curl.exe -fsSL --retry 3 https://github.com/jayantpatel06/ytd/releases/download/v1.0.10/ytd-setup.exe -o previous-setup.exe
           if ($LASTEXITCODE) { exit 1 }
           if ((Get-FileHash previous-setup.exe).Hash -ne '80edf816276afed7b4b9089afd00424c64023e4cd1bdea1231998a202576f2b2') { throw "Previous installer checksum mismatch" }
+          # Only the legacy shortcut migration test uses Windows COM bindings.
+          python -m pip install pywin32
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/smoke_setup.py
 
       - name: Verify offline video and audio merge

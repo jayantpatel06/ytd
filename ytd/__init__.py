@@ -1,3 +1,2 @@
-__version__ = "1.0.11"
-__author__ = "YTD"
+__version__ = "1.0.12"
 

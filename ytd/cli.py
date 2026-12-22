@@ -6,6 +6,8 @@ import argparse
 import os
 import sys
 
+from ytd.runtime import get_default_download_dir
+
 
 def _attach_console():
     """Preserve redirected streams and give windowed libraries usable handles."""
@@ -22,63 +24,6 @@ def _attach_console():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-
-
-def _get_icon_path() -> str:
-    """Return path to the icon across frozen exe, installed, or source modes."""
-    candidates = []
-    if getattr(sys, "frozen", False):
-        meipass = getattr(sys, "_MEIPASS", "")
-        if meipass:
-            candidates.append(os.path.join(meipass, "assets", "ytd_icon.ico"))
-            candidates.append(os.path.join(meipass, "ytd_icon.ico"))
-        exe_dir = os.path.dirname(sys.executable)
-        candidates.append(os.path.join(exe_dir, "ytd_icon.ico"))
-        candidates.append(os.path.join(exe_dir, "assets", "ytd_icon.ico"))
-    else:
-        candidates.append(os.path.join(os.path.dirname(__file__), "..", "assets", "ytd_icon.ico"))
-
-    local_appdata = os.environ.get("LOCALAPPDATA", "")
-    if local_appdata:
-        candidates.append(os.path.join(local_appdata, "Programs", "YTD", "ytd_icon.ico"))
-
-    for c in candidates:
-        if c and os.path.exists(c):
-            return os.path.abspath(c)
-    return ""
-
-
-def get_default_download_dir() -> str:
-    """Return user's standard Downloads folder across Windows, Linux, and macOS."""
-    if sys.platform == "win32":
-        try:
-            import winreg
-            sub_key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, sub_key) as key:
-                val, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
-                expanded = os.path.expandvars(val)
-                if os.path.isabs(expanded):
-                    return os.path.abspath(expanded)
-        except Exception:
-            pass
-
-    if sys.platform.startswith("linux"):
-        xdg_config = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-        user_dirs_file = os.path.join(xdg_config, "user-dirs.dirs")
-        if os.path.isfile(user_dirs_file):
-            try:
-                with open(user_dirs_file, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line.startswith("XDG_DOWNLOAD_DIR="):
-                            val = line.split("=", 1)[1].strip("\"'")
-                            val = val.replace("$HOME", os.path.expanduser("~"))
-                            if os.path.isabs(val):
-                                return os.path.abspath(val)
-            except Exception:
-                pass
-
-    return os.path.join(os.path.expanduser("~"), "Downloads")
 
 
 def main():
@@ -126,9 +71,6 @@ def main():
     if args.gui or args.url is None:
         try:
             from ytd.gui import run_gui
-            if sys.platform == "win32" and getattr(sys, "frozen", False):
-                from ytd.shortcut import ensure_shortcut
-                ensure_shortcut()
             run_gui(url=args.url or "", quality=args.quality, audio=args.audio_only,
                     playlist=args.playlist, folder=args.output)
         except Exception as exc:

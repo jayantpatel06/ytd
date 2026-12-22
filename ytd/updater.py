@@ -1,7 +1,6 @@
 """Download the release asset for the running application and restart it."""
 
 import hashlib
-from http.client import HTTPException
 import json
 import os
 import platform
@@ -11,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from http.client import HTTPException
 
 REPO_API_URL = "https://api.github.com/repos/jayantpatel06/ytd/releases/latest"
 

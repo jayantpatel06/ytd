@@ -1,15 +1,31 @@
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from yt_dlp import YoutubeDL
+
 from ytd.download import download, download_options, normalize_url, prepare_destination
-from ytd.runtime import runtime_options
+from ytd.runtime import get_default_download_dir, runtime_options
 
 
 class DownloadTests(unittest.TestCase):
+    @patch("sys.platform", "linux")
+    def test_xdg_downloads_folder(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}):
+            config = Path(folder, "user-dirs.dirs")
+            config.write_text('XDG_DOWNLOAD_DIR="$HOME/My Videos"\n', encoding="utf-8")
+            self.assertEqual(Path(get_default_download_dir()), Path.home() / "My Videos")
+            config.write_text('XDG_DOWNLOAD_DIR="relative"\n', encoding="utf-8")
+            self.assertEqual(Path(get_default_download_dir()), Path.home() / "Downloads")
+
+    def test_windows_installer_version_matches_app(self):
+        from ytd import __version__
+
+        installer = Path("installer.iss").read_text(encoding="utf-8")
+        self.assertIn(f'#define MyAppVersion "{__version__}"', installer.splitlines())
+
     def test_pasted_links(self):
         self.assertEqual(normalize_url('  "youtu.be/abc?t=12"  '), "https://youtu.be/abc?t=12")
         self.assertEqual(normalize_url("<HTTP://localhost:8000/x>"), "http://localhost:8000/x")
@@ -64,6 +80,7 @@ class DownloadTests(unittest.TestCase):
             with self.assertRaises(InterruptedError):
                 download(*args, cancelled=lambda: True)
             ydl.assert_not_called()
+            tools.assert_not_called()
             for code in (0, 1):
                 ydl.return_value.__enter__.return_value.download.return_value = code
                 with self.assertRaisesRegex(RuntimeError, "incomplete"):

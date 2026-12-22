@@ -59,7 +59,7 @@ class GuiTest(unittest.TestCase):
                 finally:
                     self.destroy()
 
-            def report_callback_exception(self, kind, value, tb):
+            def report_callback_exception(self, _kind, value, _tb):
                 errors.append(str(value))
                 self.quit()
 

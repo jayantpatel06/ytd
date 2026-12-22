@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from ytd.uninstall import linux_uninstall, uninstall
@@ -55,4 +55,6 @@ class UninstallTests(unittest.TestCase):
     @patch("builtins.input", return_value="n")
     def test_cancel(self, prompt, tty):
         linux_uninstall(self.home, self.exe)
+        tty.assert_called_once()
+        prompt.assert_called_once()
         self.assertTrue(self.exe.exists())

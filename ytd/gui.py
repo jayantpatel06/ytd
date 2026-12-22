@@ -5,15 +5,17 @@ ytd/gui.py — Modern desktop GUI for YouTube Downloader powered by CustomTkinte
 import os
 import subprocess
 import sys
+import threading
+from pathlib import Path
 from queue import Empty, SimpleQueue
 from time import monotonic
-from pathlib import Path
-import threading
-from tkinter import filedialog, messagebox
+from tkinter import TclError, filedialog, messagebox
 
 import customtkinter as ctk
-from ytd.download import download, normalize_url
+
 from ytd import __version__
+from ytd.download import download, normalize_url
+from ytd.runtime import get_default_download_dir
 from ytd.updater import (
     apply_update_and_restart,
     check_for_updates_async,
@@ -83,7 +85,6 @@ def _format_display_path(path: str, max_len: int = 40) -> str:
 
 
 def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None, check=False):
-    # Use native Windows 11 system appearance (Dark or Light automatically)
     ctk.set_appearance_mode("System")
     ctk.set_default_color_theme("blue")
 
@@ -92,8 +93,6 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
     root.geometry("510x480")
     root.resizable(False, False)
 
-    from ytd.cli import _get_icon_path, get_default_download_dir
-
     default_dir = os.path.abspath(os.path.expanduser(folder)) if folder else get_default_download_dir()
     download_dir = {"path": default_dir}
     is_downloading = {"active": False}
@@ -101,6 +100,7 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
     closing = threading.Event()
     pending_update = {"path": ""}
     events = SimpleQueue()
+    last_downloaded_file = {"path": ""}
 
     def process_events():
         while not closing.is_set():
@@ -110,15 +110,15 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
                 root.after(40, process_events)
                 break
             callback()
-    last_downloaded_file = {"path": ""}
 
-    # Set window icon
-    try:
-        ico = _get_icon_path()
-        if sys.platform == "win32" and ico and os.path.exists(ico):
-            root.iconbitmap(ico)
-    except Exception:
-        pass
+    if sys.platform == "win32":
+        # PyInstaller and the installed wheel use the same relative asset path.
+        icon = Path(__file__).resolve().parent.parent / "assets" / "ytd_icon.ico"
+        if icon.is_file():
+            try:
+                root.iconbitmap(str(icon))
+            except TclError:
+                pass
 
     # Thread-safe UI update helpers
     def set_status(text: str):
@@ -228,27 +228,13 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
 
         events.put(_build)
 
-    def on_play_click():
-        target = last_downloaded_file.get("path")
-        if not target or not os.path.exists(target):
-            messagebox.showerror("File Not Found", "The downloaded media file could not be found.")
-            return
-        open_media(target)
-
-    def on_open_folder_click():
-        target = last_downloaded_file.get("path")
-        if not target or not os.path.exists(target):
-            messagebox.showerror("File Not Found", "The downloaded media file could not be found.")
-            return
-        open_folder(target)
-
     def on_paste_click():
         try:
             text = root.clipboard_get()
             if text:
                 url_entry.delete(0, "end")
                 url_entry.insert(0, text.strip())
-        except Exception:
+        except TclError:
             pass
 
     def on_action_click():
@@ -487,7 +473,7 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
         fg_color="#10b981",
         hover_color="#059669",
         font=("Segoe UI", 12, "bold"),
-        command=on_play_click,
+        command=lambda: open_media(last_downloaded_file["path"]),
     )
     play_btn.pack(side="left", padx=8)
 
@@ -501,7 +487,7 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
         hover_color=("gray75", "gray40"),
         text_color=("gray10", "gray95"),
         font=("Segoe UI", 12, "bold"),
-        command=on_open_folder_click,
+        command=lambda: open_folder(last_downloaded_file["path"]),
     )
     folder_btn.pack(side="left", padx=8)
 

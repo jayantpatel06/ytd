@@ -3,10 +3,10 @@
 import hashlib
 import importlib.util
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 
 def build():
@@ -23,12 +23,9 @@ def build():
         f"--add-data=assets/ytd_icon.png{os.pathsep}assets",
     ]
     if windows:
-        if not importlib.util.find_spec("win32com"):
-            sys.exit("Install pywin32 to build Windows desktop shortcuts.")
         cmd += [
             "--noconsole", "--icon", "assets/ytd_icon.ico",
             f"--add-data=assets/ytd_icon.ico{os.pathsep}assets",
-            "--hidden-import", "win32com.client", "--hidden-import", "pythoncom",
         ]
 
     for tool in ("ffmpeg", "ffprobe", "node"):

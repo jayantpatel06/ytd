@@ -2,10 +2,10 @@
 
 import os
 import shutil
-from pathlib import Path
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 
 def exercise():
@@ -59,7 +59,8 @@ def exercise():
 
         # Recreate the former PowerShell layout on the disposable runner.
         from win32com.client import Dispatch
-        from win32com.shell import shell as folders, shellcon
+        from win32com.shell import shell as folders
+        from win32com.shell import shellcon
         app = Path(os.environ["LOCALAPPDATA"], "Programs", "YTD")
         app.mkdir(parents=True)
         shutil.copyfile(legacy, app / "ytd.exe")

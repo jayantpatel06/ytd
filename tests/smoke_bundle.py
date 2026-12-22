@@ -1,12 +1,12 @@
 """Exercise a packaged CLI or installed console script using local DASH media."""
 
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 
@@ -23,7 +23,7 @@ def run(executable, home, source=False):
         "-f", "lavfi", "-i", "sine=duration=1",
         "-c:v", "libx264", "-c:a", "aac", "-f", "dash", "sample.mpd",
     ], cwd=home, check=True, timeout=60)
-    system = os.path.join(os.environ["SystemRoot"], "System32") if os.name == "nt" else ""
+    system = os.path.join(os.environ["SYSTEMROOT"], "System32") if os.name == "nt" else ""
     env = dict(os.environ, USERPROFILE=str(home), HOME=str(home), LOCALAPPDATA=str(home),
                XDG_DATA_HOME=str(home), PATH=os.environ["PATH"] if source else system,
                NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", PYTHONPATH="")

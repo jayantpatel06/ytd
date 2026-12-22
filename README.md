@@ -1,102 +1,116 @@
-# YouTube Downloader (YTD)
-
-<p align="center">
+<div align="center">
   <img src="assets/ytd_icon.png" width="96" height="96" alt="YouTube Downloader">
-</p>
+  <h1>YouTube Downloader (YTD)</h1>
+  <p>Save videos, playlists, and MP3 audio with a desktop app or the <code>ytd</code> command.<br>
+  Standalone installers include Python, yt-dlp, FFmpeg, FFprobe, Node.js, and YouTube challenge scripts — no admin access required.</p>
 
-Save videos, playlists and MP3 audio with a desktop app or the `ytd` command. Both desktop installers include Python, yt-dlp, FFmpeg, FFprobe, Node.js and the YouTube challenge scripts. No administrator access is required.
+  <p>
+    <a href="https://github.com/jayantpatel06/ytd/releases/latest/download/ytd-setup.exe">
+      <img src="https://img.shields.io/badge/Windows-Quick_Install_Setup-0078D4?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiI%2BPHBhdGggZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D" alt="Download Windows Quick Install Setup">
+    </a>
+    <a href="#linux">
+      <img src="https://img.shields.io/badge/Linux-Copy_Install_Command-24292F?style=for-the-badge&logo=linux&logoColor=FCC624" alt="Linux Copy Install Command">
+    </a>
+    <a href="https://github.com/jayantpatel06/ytd/releases/latest">
+      <img src="https://img.shields.io/github/v/release/jayantpatel06/ytd?style=for-the-badge&logo=github&label=Release&color=0969DA" alt="Latest Release">
+    </a>
+  </p>
+</div>
 
-## Install
+## Quick Install
 
-### Windows 10 and 11 · x64
+### <img src="https://img.shields.io/badge/-%20-0078D4?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiI%2BPHBhdGggZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D" alt="" height="20" align="absmiddle"> Windows
 
-**[Download Windows Setup](https://github.com/jayantpatel06/ytd/releases/latest/download/ytd-setup.exe)**
+*Windows 10 and 11 · x64* — Click the icon below to download and run the Windows Setup wizard (`ytd-setup.exe`):
 
-Open `ytd-setup.exe` and follow the wizard. Launch **YouTube Downloader** from Start. Keep **Add ytd to PATH** selected to run `ytd` from a new terminal.
+[![Download Windows Setup](https://img.shields.io/badge/Download-ytd--setup.exe-0078D4?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiI%2BPHBhdGggZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/jayantpatel06/ytd/releases/latest/download/ytd-setup.exe)
 
-### Linux · x86-64 and ARM64
+1. Open `ytd-setup.exe` and follow the setup wizard.
+2. Keep **Add 'ytd' to PATH** checked if you want to run `ytd` from a new terminal.
+3. Launch **YouTube Downloader** from the Start menu (or your Desktop shortcut if selected).
 
-Paste this command into Bash. It detects your architecture, verifies the download, installs the app for your account and opens it when a graphical display is available.
+<details>
+<summary>Or install silently via PowerShell (verifies SHA-256 and runs Setup)</summary>
+
+```powershell
+irm https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.ps1 | iex
+```
+
+</details>
+
+### <img src="https://img.shields.io/badge/-%20-24292F?style=flat-square&logo=linux&logoColor=FCC624" alt="" height="20" align="absmiddle"> Linux
+
+*x86-64 and ARM64* — Copy and paste this command into Bash (it detects your architecture, verifies the SHA-256 checksum, installs `ytd` for your user account, and launches the app when a display is available):
 
 ```bash
 url=https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.sh; installer=$(if command -v curl >/dev/null; then curl -fsSL "$url"; else wget -qO- "$url"; fi) && bash -c "$installer" && export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Open **YouTube Downloader** from Applications or run `~/.local/bin/ytd`. Use a glibc-based system compatible with Ubuntu 22.04 or newer, Bash, curl or wget, and an executable temporary directory. The GUI needs X11 or XWayland. Install `xdg-utils` for Play and Open Folder. In a headless session, supply a URL to the CLI.
-
-## Upgrade an existing installation
-
-Close YTD before running an installer. Keep your current installation in place during the upgrade. Downloads stay in the folder you chose.
-
-- **Windows Setup** — Run the new wizard in the same directory to update the app and its Windows uninstall entry.
-- **Earlier Windows PowerShell installs** — Run Windows Setup in the default location (`%LOCALAPPDATA%\Programs\YTD`). The old PowerShell command also routes through Setup. This registers the app in Windows Settings. An in-app binary update alone does not register a legacy installation.
-- **Linux** — Rerun the Bash command above. It replaces the earlier launcher and keeps any old Python virtual environment. If you already use the standalone installation you can also use the in-app updater.
-- **Existing portable copies** — The updater and original asset names remain supported. To switch to a managed installation, run the appropriate installer, verify it opens, then remove your old portable file and any shortcut still pointing to it.
-
-## Uninstall
-
-Close YTD first. Your downloaded videos, audio, personal files and developer environments are preserved.
-
-| Platform | Removal |
-| --- | --- |
-| Windows | Open **Settings → Apps**, find **YouTube Downloader** and choose **Uninstall**. You can also run `ytd --uninstall` to open the registered wizard. |
-| Linux | Run `ytd --uninstall` and confirm. If the command is unavailable, use `~/.local/share/ytd/ytd --uninstall`. For unattended removal use `--uninstall --yes`. |
-
-The Windows wizard removes its shortcuts and PATH entry. Linux removes the installed executable, matching symlink and desktop launchers, icon, launch log and unchanged YTD shell configuration blocks. Reopen your terminal afterward. Shared caches, old virtual environments and unrelated files may remain. For an unmanaged portable copy, delete the file and its shortcut.
-
-## GUI Usage
-
-Run `ytd` or open the shortcut from your Desktop:
-
-| Field | Description |
-|-------|-------------|
-| URL | Paste any video or playlist link |
-| Quality | 360p, 480p, 720p, 1080p, 1440p, or 2160p (4K) |
-| Audio only (MP3) | Extract audio only as MP3 (192kbps) |
-| Download playlist | Enable to download all videos/tracks in the playlist |
-| Browse | Choose destination directory (defaults to Downloads folder) |
-| Play Media | Appears after download to immediately launch the video or audio in your default player |
+- Open **YouTube Downloader** from Applications (or your Desktop shortcut) or run `ytd` / `~/.local/bin/ytd`.
+- **Requirements:** glibc-based Linux compatible with Ubuntu 22.04 or newer, `bash`, `curl` or `wget`, and an executable temporary directory.
+- **Desktop features:** The GUI requires X11 or XWayland. Install `xdg-utils` for **Play** and **Open Folder**. In a headless session, pass a URL directly to `ytd`.
 
 ---
 
-## CLI Usage
+## Usage Guide
 
-Quote links containing `&` or other shell characters. Quality sets a maximum height for streams with known resolution. Try a higher limit if the site offers no matching stream. Video filenames include the media ID and height. Audio uses a separate name so conversion leaves downloaded videos intact. Matching existing files are reused. If a file is damaged, move it aside before retrying.
+### Desktop App (GUI)
 
-Without FFmpeg the app can still download pre-merged media where available. MP3 conversion requires both FFmpeg and FFprobe. Cancellation takes effect at the next download progress update. A slow connection or an active conversion can delay it.
+Launch **YouTube Downloader** from Start / Applications, or run `ytd` (or `ytd --gui`) in a terminal. You can also pre-fill options when launching from the terminal (for example, `ytd --gui "https://youtu.be/dQw4w9WgXcQ" -q 720`).
+
+| Control | Description |
+| --- | --- |
+| **URL / Paste** | Paste any supported video or playlist link into the input box, or click **Paste** to read from your clipboard |
+| **Quality** | Maximum video height: `360`, `480`, `720`, `1080` (default), `1440`, or `2160` (disabled when **Audio only (MP3)** is checked) |
+| **Audio only (MP3)** | Extract audio only as MP3 (192 kbps) |
+| **Download playlist** | Download every item in the playlist instead of a single video |
+| **Browse...** | Choose the destination folder (defaults to your system `Downloads` folder) |
+| **Download / Cancel** | Starts the download; turns into **Cancel** while a download is running |
+| **▶ Play Video / ▶ Play Audio** | Appears after download to open the saved file in your default media player |
+| **📁 Open Folder** | Appears after download to reveal the saved file in File Explorer / your file manager |
+
+### Command Line (CLI)
 
 ```text
 ytd [URL] [options]
 
 Options:
-  -q, --quality   360|480|720|1080|1440|2160  (default: 1080)
-  -o, --output    Output directory            (default: Downloads folder)
-  --playlist      Download entire playlist
-  -a, --audio-only  Download audio only as MP3
-  --gui           Launch GUI mode
-  --uninstall     Remove the installed desktop app
-  --version       Show version
-  -h, --help      Show help
+  -q, --quality   360|480|720|1080|1440|2160  Maximum video height in pixels (default: 1080)
+  -o, --output    OUTPUT                      Output directory (default: Downloads folder)
+  --playlist                                  Download complete playlist
+  -a, --audio-only                            Download audio only as MP3 (192 kbps)
+  --gui                                       Launch the GUI
+  --uninstall                                 Remove the installed desktop app
+  --yes                                       Confirm Linux uninstallation without prompting
+  --version                                   Show version and exit
+  -h, --help                                  Show help and exit
 ```
 
-### Examples
+**Notes:**
+- Quote URLs containing `&` or shell characters (e.g. `"https://www.youtube.com/watch?v=...&list=..."`).
+- `--quality` sets a maximum height for streams with known resolution. Try a higher limit if the site offers no matching stream.
+- Video filenames include the media ID and height (`Title [id] 1080p.mp4`), and audio uses a separate name (`Title [id] (audio).mp3`) so MP3 conversion never overwrites downloaded videos. Matching existing files are kept; move a damaged file aside before retrying.
+- Without FFmpeg, `ytd` can still download pre-merged streams where available. MP3 conversion requires both FFmpeg and FFprobe (both are bundled in the Windows and Linux desktop installers).
+- Cancellation takes effect at the next download progress update; slow connections or active conversions can delay it briefly.
+
+### CLI Examples
 
 Launch the GUI:
 ```bash
 ytd
 ```
 
-Download video at 1080p to Downloads folder:
+Download a video at up to 1080p to your `Downloads` folder:
 ```bash
 ytd "https://youtu.be/dQw4w9WgXcQ"
 ```
 
-Download at 720p to a custom folder:
+Download at up to 720p to a custom folder:
 ```bash
 ytd "https://youtu.be/dQw4w9WgXcQ" -q 720 -o "./Videos"
 ```
 
-Download to current working directory:
+Download to the current working directory:
 ```bash
 ytd "https://youtu.be/dQw4w9WgXcQ" -o .
 ```
@@ -113,10 +127,33 @@ ytd "https://youtube.com/playlist?list=PLXXX" --playlist -o "./Playlists"
 
 ---
 
-<details>
-<summary><strong>Developers — install from source, test and build</strong></summary>
+## Upgrade
 
-Use Python 3.11+ with Tk, Node.js 24 and FFmpeg with FFprobe. On Linux use `python3` to create the environment if needed. On Debian or Ubuntu install the matching `python3-venv` and `python3-tk` packages.
+Close YTD before upgrading. Your downloads and chosen folders stay intact.
+
+- **In-app updater** — Standalone desktop builds check GitHub Releases on launch and show an update banner at the bottom of the window when a newer version is available (with SHA-256 verification and automatic restart).
+- **Windows Setup** — Run the new `ytd-setup.exe` in the same directory to update the app and its Windows uninstall entry.
+- **Earlier Windows PowerShell installs** — Run Windows Setup in the default location (`%LOCALAPPDATA%\Programs\YTD`), or rerun the PowerShell install command above (which routes through Setup). This registers the app in Windows Settings.
+- **Linux** — Rerun the Bash install command above (or use the in-app updater). It replaces the earlier launcher while keeping any old Python virtual environment.
+- **Existing portable copies** — Portable builds leave shortcut creation to Windows Setup. To switch to a managed installation, run the platform installer, verify it opens, then remove your old portable file and any old shortcut pointing to it.
+
+## Uninstall
+
+Close YTD first. Your downloaded videos, audio, personal files, and developer environments are preserved.
+
+| Platform | Removal |
+| --- | --- |
+| **Windows** | Open **Settings → Apps**, find **YouTube Downloader**, and choose **Uninstall** (or run `ytd --uninstall` to launch the registered uninstaller). |
+| **Linux** | Run `ytd --uninstall` and confirm (or `~/.local/share/ytd/ytd --uninstall`). Use `ytd --uninstall --yes` for unattended removal. |
+
+Windows Setup removes its shortcuts and PATH entry if it added them. Linux removes the installed binary, matching symlink, `.desktop` launchers, icon, launch log, and unchanged YTD shell PATH blocks (reopen your terminal afterward). For an unmanaged portable copy, delete the executable and its shortcut.
+
+---
+
+<details>
+<summary><strong>Developers — install from source, test, and build</strong></summary>
+
+Requires **Python 3.11+** with Tk, **Node.js 24**, and **FFmpeg + FFprobe**. On Debian/Ubuntu, install the matching `python3-venv` and `python3-tk` packages.
 
 ```bash
 git clone https://github.com/jayantpatel06/ytd.git
@@ -124,7 +161,7 @@ cd ytd
 python -m venv .venv
 ```
 
-Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then run
+Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash, then install in editable mode:
 
 ```bash
 python -m pip install -e .
@@ -133,29 +170,29 @@ ytd --version
 python -m ytd.cli
 ```
 
-To upgrade, run `git pull --ff-only` and repeat the pip install. To uninstall, run `python -m pip uninstall ytd` in that environment.
+To upgrade a source checkout, run `git pull --ff-only` and repeat `python -m pip install -e .`. To uninstall, run `python -m pip uninstall ytd` in that environment.
 
-## Building from Source
+### Testing and Building from Source
 
-Release builds run on Windows and native Linux x86-64 and ARM64 runners. Build on the target OS and architecture using Python 3.11+ with Tk. Put standalone FFmpeg, FFprobe and Node.js 24 binaries on PATH or in `assets/`. On Windows install `pywin32` as well. The wizard uses [Inno Setup](https://jrsoftware.org/inno-setup/downloads).
+Release builds run on Windows (`x64`) and native Linux (`x86_64` and `aarch64`). Build on the target OS and architecture using Python 3.11+ with Tk. Place standalone `ffmpeg`, `ffprobe`, and `node` binaries on `PATH` or in `assets/`. On Windows, [Inno Setup](https://jrsoftware.org/inno-setup/downloads) (`ISCC.exe`) builds `ytd-setup.exe`, and `pywin32` is only required for `tests/smoke_setup.py`.
 
 ```bash
-python -m pip install -r requirements.txt pyinstaller
+python -m pip install -e . pyinstaller ruff==0.17.8
+python -m ruff check ytd tests build_exe.py
 python -m unittest discover -s tests -v
+python -m unittest discover -s tests -p smoke_gui.py
+python tests/smoke_bundle.py --source
 python build_exe.py
 ```
 
-On Windows run `ISCC.exe installer.iss` after building the portable executable. The following checks use local media. Replace `dist/ytd.exe` with `dist/ytd` on Linux. Prefix GUI checks with `xvfb-run -a` on headless Linux runners.
+On Windows, run `ISCC.exe installer.iss` after `python build_exe.py`. To verify the standalone executable (replace `dist/ytd.exe` with `dist/ytd` on Linux, and prefix GUI / `--check-bundle` commands with `xvfb-run -a` on headless Linux):
 
 ```bash
-python -m unittest discover -s tests -p smoke_gui.py
 dist/ytd.exe --check-bundle
 python tests/smoke_bundle.py dist/ytd.exe
 ```
 
-The release workflow tests the installed Python command and standalone builds, including GUI startup, video merge, MP3 extraction, invalid inputs, and repeat downloads. Manual workflow runs and pull requests build and test without publishing. A matching version tag such as `v1.0.11` publishes after all three jobs pass. Before tagging, check a permitted public video and playlist against the live service. Offline tests cannot predict changes to external sites.
-
----
+The GitHub Actions release workflow verifies installed Python modules, lint, unit tests, GUI startup, DASH merge, MP3 extraction, invalid inputs, repeat downloads, and live installer verification. A version tag matching `ytd.__version__` (`vX.Y.Z`) publishes after all build jobs pass.
 
 </details>
 

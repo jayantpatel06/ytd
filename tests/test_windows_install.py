@@ -2,10 +2,10 @@
 
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 
 @unittest.skipUnless(os.name == "nt", "Windows installer")

@@ -1,18 +1,25 @@
-import os
 import io
-from pathlib import Path
+import os
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 from unittest.mock import patch
 
 from ytd import ffmpeg_utils as ff
 
 
 class FFmpegTests(unittest.TestCase):
+    def test_tool_lookup_does_not_create_a_cache(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"LOCALAPPDATA": folder, "XDG_DATA_HOME": folder}
+        ), patch.object(ff.shutil, "which", return_value=None):
+            self.assertIsNone(ff.find_ffmpeg())
+            self.assertFalse(Path(folder, "ytd").exists())
+
     def test_extract_only_media_tools_from_each_platform_archive(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -66,3 +73,4 @@ class FFmpegTests(unittest.TestCase):
     @patch.object(ff, "get_appdata_ffmpeg_dir", side_effect=PermissionError)
     def test_unwritable_cache_allows_fallback(self, cache, find):
         self.assertIsNone(ff.download_ffmpeg_if_missing())
+        find.assert_called_once()

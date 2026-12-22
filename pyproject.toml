@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ytd"
-version = "1.0.11"
+dynamic = ["version", "dependencies"]
 description = "A simple YouTube / multi-site video downloader with both a GUI and a CLI, powered by yt-dlp."
 readme = "README.md"
 license = { text = "MIT" }
@@ -17,17 +17,6 @@ classifiers = [
     "Environment :: X11 Applications",
     "Topic :: Multimedia :: Video",
 ]
-dependencies = [
-    "yt-dlp[default]>=2026.10.26",
-    "customtkinter>=5.2.0",
-    "pillow>=10",
-]
-
-# Windows-only optional dep for desktop shortcut creation
-[project.optional-dependencies]
-windows = [
-    "pywin32; sys_platform == 'win32'",
-]
 
 [project.urls]
 Homepage = "https://github.com/jayantpatel06/ytd"
@@ -37,10 +26,17 @@ Source = "https://github.com/jayantpatel06/ytd"
 [project.scripts]
 ytd = "ytd.cli:main"
 
+[tool.setuptools.dynamic]
+version = {attr = "ytd.__version__"}
+dependencies = {file = ["requirements.txt"]}
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["ytd*"]
 
 [tool.setuptools.package-data]
 ytd = ["../assets/*.png", "../assets/*.ico"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 
