@@ -21,6 +21,23 @@ def exercise():
                 return ""
 
     before = user_path()
+
+    def remove_and_check(app, flags):
+        # Inno's original executable can exit while a temporary copy finishes
+        # uninstalling. Wait for both file and registry cleanup in each scenario.
+        uninstaller, = app.glob("unins*.exe")
+        log = app.parent / "uninstall.log"
+        subprocess.run([uninstaller, *flags, f"/LOG={log}"], timeout=150, check=True)
+        for _ in range(60):
+            if (not uninstaller.exists() and not (app / "ytd.exe").exists()
+                    and user_path().rstrip(";") == before.rstrip(";")):
+                return
+            time.sleep(0.5)
+        print(log.read_text(encoding="utf-8", errors="replace")[-1800:])
+        raise AssertionError(f"Uninstall incomplete: exe={(app / 'ytd.exe').exists()}, "
+                             f"uninstaller={uninstaller.exists()}, "
+                             f"remaining PATH entries={set(user_path().split(';')) - set(before.split(';'))}")
+
     with tempfile.TemporaryDirectory(prefix="YTD setup ") as temp:
         app = Path(temp, "Installed app")
         flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
@@ -36,14 +53,7 @@ def exercise():
                 raise AssertionError("Installer did not add exactly one PATH entry")
         subprocess.run([app / "ytd.exe", "--check-bundle"], timeout=150, check=True,
                        creationflags=subprocess.DETACHED_PROCESS)
-        uninstall, = app.glob("unins*.exe")
-        subprocess.run([uninstall, *flags], timeout=150, check=True)
-        for _ in range(60):
-            if not uninstall.exists() and not (app / "ytd.exe").exists():
-                break
-            time.sleep(0.5)
-        if (app / "ytd.exe").exists() or user_path().rstrip(";") != before.rstrip(";"):
-            raise AssertionError("Uninstall did not restore PATH or remove the executable")
+        remove_and_check(app, flags)
         if media.read_bytes() != b"existing media":
             raise AssertionError("Setup modified user media")
 
@@ -64,10 +74,8 @@ def exercise():
         assert user_path().split(";").count(str(app)) == 1
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\YTD") as key:
             assert Path(winreg.QueryValueEx(key, "AddedPath")[0]) == app, "Legacy PATH ownership not recorded"
-        uninstaller, = app.glob("unins*.exe")
-        subprocess.run([uninstaller, *flags], timeout=150, check=True)
-        assert not link.exists() and not (app / "ytd.exe").exists()
-        assert user_path().rstrip(";") == before.rstrip(";"), "Legacy PATH entry not removed"
+        remove_and_check(app, flags)
+        assert not link.exists()
 
 
 if __name__ == "__main__":
