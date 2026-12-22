@@ -2,7 +2,7 @@
 ; Generates: ytd-setup.exe (traditional Windows Setup Wizard)
 
 #define MyAppName "YouTube Downloader"
-#define MyAppVersion "1.0.12"
+#define MyAppVersion "1.0.13"
 #define MyAppPublisher "YTD"
 #define MyAppURL "https://github.com/jayantpatel06/ytd"
 #define MyAppExeName "ytd.exe"
@@ -20,7 +20,6 @@ DisableProgramGroupPage=yes
 OutputDir=dist
 OutputBaseFilename=ytd-setup
 SetupIconFile=assets\ytd_icon.ico
-; PyInstaller already compresses the large standalone executable.
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -36,7 +35,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "addtopath"; Description: "Add 'ytd' to PATH (so you can use it in terminal)"; GroupDescription: "System Integration"
 
 [Files]
-Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion nocompression
+Source: "build\installed\ytd\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\installed\ytd\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\ytd_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

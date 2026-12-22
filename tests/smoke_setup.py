@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -30,6 +31,7 @@ def exercise():
         subprocess.run([uninstaller, *flags, f"/LOG={log}"], timeout=150, check=True)
         for _ in range(60):
             if (not uninstaller.exists() and not (app / "ytd.exe").exists()
+                    and not (app / "_internal").exists()
                     and user_path().rstrip(";") == before.rstrip(";")):
                 return
             time.sleep(0.5)
@@ -53,6 +55,8 @@ def exercise():
                 raise AssertionError("Installer did not add exactly one PATH entry")
         subprocess.run([app / "ytd.exe", "--check-bundle"], timeout=150, check=True,
                        creationflags=subprocess.DETACHED_PROCESS)
+        subprocess.run([sys.executable, "tests/smoke_bundle.py", app / "ytd.exe"],
+                       timeout=300, check=True)
         remove_and_check(app, flags)
         if media.read_bytes() != b"existing media":
             raise AssertionError("Setup modified user media")

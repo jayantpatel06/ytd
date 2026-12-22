@@ -17,7 +17,7 @@ def build():
         sys.exit("Install yt-dlp[default] to include YouTube challenge scripts.")
 
     cmd = [
-        sys.executable, "-m", "PyInstaller", "--onefile", "--name", "ytd", "--noupx",
+        sys.executable, "-m", "PyInstaller", "--name", "ytd", "--noupx",
         "--collect-all", "customtkinter", "--collect-all", "yt_dlp_ejs",
         "--hidden-import", "darkdetect",
         f"--add-data=assets/ytd_icon.png{os.pathsep}assets",
@@ -37,7 +37,11 @@ def build():
                 sys.exit(f"Missing {name} in assets/ or PATH")
             path = Path(system_path).resolve()
         cmd.append(f"--add-binary={path}{os.pathsep}.")
-    subprocess.run([*cmd, "ytd/cli.py"], check=True)
+    if windows:
+        # Setup installs dependencies once. Keep the single-file asset for portable updates.
+        subprocess.run([*cmd, "--onedir", "--noconfirm", "--distpath", "build/installed",
+                        "--workpath", "build/setup-work", "ytd/cli.py"], check=True)
+    subprocess.run([*cmd, "--onefile", "ytd/cli.py"], check=True)
     executable = Path("dist", "ytd" + suffix)
     with executable.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

@@ -14,7 +14,7 @@ from tkinter import TclError, filedialog, messagebox
 import customtkinter as ctk
 
 from ytd import __version__
-from ytd.download import download, normalize_url
+from ytd.download import download, normalize_url, warm_up
 from ytd.runtime import get_default_download_dir
 from ytd.updater import (
     apply_update_and_restart,
@@ -58,18 +58,18 @@ def open_media(filepath: str):
 
 
 def open_folder(filepath: str):
-    """Open File Explorer with the downloaded file selected."""
-    if not filepath or not os.path.exists(filepath):
-        messagebox.showerror("File Not Found", "The downloaded media file could not be found.")
+    """Open the actual output directory even if the media was moved."""
+    folder = os.path.dirname(os.path.abspath(filepath)) if filepath else ""
+    if not os.path.isdir(folder):
+        messagebox.showerror("Folder Not Found", "The download folder could not be found.")
         return
     try:
-        norm_path = os.path.abspath(os.path.normpath(filepath))
         if sys.platform == "win32":
-            subprocess.Popen(["explorer", f"/select,{norm_path}"])
+            os.startfile(folder)
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", norm_path])
+            subprocess.Popen(["open", folder])
         else:
-            _open_linux(os.path.dirname(norm_path))
+            _open_linux(folder)
     except Exception as exc:
         messagebox.showerror("Error", f"Unable to open destination folder: {exc}")
 
@@ -125,7 +125,12 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
         events.put(lambda: status_label.configure(text=text))
 
     def set_progress(value: float):
-        events.put(lambda: progress_bar.set(max(0.0, min(1.0, value / 100.0))))
+        def update():
+            if progress_bar.cget("mode") == "indeterminate":
+                progress_bar.stop()
+                progress_bar.configure(mode="determinate")
+            progress_bar.set(max(0.0, min(1.0, value / 100.0)))
+        events.put(update)
 
     def set_action_btn(text: str, state: str = "normal"):
         color = "#dc2626" if text == "Cancel" else ("#0067c0" if text == "Download" else "#64748b")
@@ -255,8 +260,9 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
         cancel_requested.clear()
         hide_play_btn()
         last_downloaded_file["path"] = ""
-        set_progress(0)
-        set_status("Starting download...")
+        progress_bar.configure(mode="indeterminate")
+        progress_bar.start()
+        status_label.configure(text="Preparing download...")
         set_action_btn("Cancel")
         threading.Thread(target=perform_download, args=args, daemon=True).start()
 
@@ -498,6 +504,7 @@ def run_gui(*, url="", quality="1080", audio=False, playlist=False, folder=None,
         return
 
     root.after(40, process_events)
+    root.after(100, lambda: threading.Thread(target=warm_up, daemon=True).start())
     # Background update check (non-blocking)
     threading.Thread(
         target=check_for_updates_async,

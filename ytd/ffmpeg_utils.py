@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -28,12 +29,34 @@ def get_appdata_ffmpeg_dir() -> str:
     return os.path.join(base, "ytd", "bin")
 
 
+_probe_lock = threading.Lock()
+_verified_pair = None
+
+
+def _tool_signature(path):
+    info = os.stat(path)
+    return (info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns)
+
+
 def usable_ffmpeg(path: str) -> bool:
     """Require both programs in the same directory, just like yt-dlp."""
+    global _verified_pair
     probe = Path(path).with_name("ffprobe" + Path(path).suffix)
-    for program, banner in ((path, b"ffmpeg version "), (probe, b"ffprobe version ")):
-        if not os.path.isfile(program):
+    with _probe_lock:
+        try:
+            signature = (path, _tool_signature(path), _tool_signature(probe))
+        except OSError:
             return False
+        if signature == _verified_pair:
+            return True
+        if not _check_tools(path, probe):
+            return False
+        _verified_pair = signature
+        return True
+
+
+def _check_tools(path, probe):
+    for program, banner in ((path, b"ffmpeg version "), (probe, b"ffprobe version ")):
         try:
             result = subprocess.run(
                 [program, "-bsfs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

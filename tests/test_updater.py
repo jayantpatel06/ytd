@@ -11,6 +11,21 @@ from ytd import updater
 
 class UpdateTests(TestCase):
     @patch.object(updater.sys, "frozen", True, create=True)
+    @patch.object(updater.sys, "platform", "win32")
+    @patch.object(updater.sys, "executable", "app/ytd.exe")
+    @patch.object(updater.subprocess, "CREATE_NO_WINDOW", 0, create=True)
+    @patch.object(updater.subprocess, "Popen")
+    def test_windows_update_matches_layout(self, popen):
+        for directory, asset in (("app/_internal", "ytd-setup.exe"), ("temp/_MEI", "ytd.exe")):
+            with patch.object(updater.sys, "_MEIPASS", directory, create=True):
+                self.assertEqual(updater.release_asset(), asset)
+                with self.assertRaises(SystemExit):
+                    updater.apply_update_and_restart("download.exe")
+                script = popen.call_args.args[0][-1]
+                self.assertEqual("/VERYSILENT" in script, asset == "ytd-setup.exe")
+                self.assertEqual("[IO.File]::Replace" in script, asset == "ytd.exe")
+
+    @patch.object(updater.sys, "frozen", True, create=True)
     @patch.object(updater.sys, "platform", "linux")
     @patch.object(updater.subprocess, "Popen", side_effect=OSError("cannot start"))
     def test_restore_after_failed_restart(self, popen):

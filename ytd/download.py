@@ -1,14 +1,19 @@
 """Download policy shared by the desktop and command-line interfaces."""
 
+import importlib
 import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from yt_dlp import YoutubeDL
-
-from ytd.ffmpeg_utils import download_ffmpeg_if_missing
+from ytd.ffmpeg_utils import download_ffmpeg_if_missing, find_ffmpeg
 from ytd.runtime import runtime_options
+
+
+def warm_up():
+    """Prepare local dependencies after the window opens, without network access."""
+    importlib.import_module("yt_dlp")
+    find_ffmpeg()
 
 
 def normalize_url(value):
@@ -118,6 +123,12 @@ def download(url, folder, quality, audio, playlist, *, status=None, progress=Non
     opts["post_hooks"] = [record]
     if progress:
         opts.update(progress_hooks=[progress], quiet=True, no_warnings=True, noprogress=True)
+    from yt_dlp import YoutubeDL
+
+    if cancelled and cancelled():
+        raise InterruptedError("Download cancelled.")
+    if status:
+        status("Connecting and checking available formats...")
     with YoutubeDL(opts) as ydl:
         result = ydl.download([url])
     if result or not completed:

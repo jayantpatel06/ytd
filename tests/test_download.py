@@ -73,7 +73,7 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(video["overwrites"])
 
     @patch("ytd.download.download_ffmpeg_if_missing", return_value="ffmpeg")
-    @patch("ytd.download.YoutubeDL")
+    @patch("yt_dlp.YoutubeDL")
     def test_failure_empty_playlist_and_cancel(self, ydl, tools):
         with tempfile.TemporaryDirectory() as folder:
             args = ("example.com/v", folder, "1080", False, True)

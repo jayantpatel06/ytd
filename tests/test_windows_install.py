@@ -16,14 +16,12 @@ class WindowsInstallTests(unittest.TestCase):
             script = Path("install.ps1").read_text()
             script = script.replace("https://github.com/jayantpatel06/ytd/releases/latest/download",
                                     home.as_uri())
-            script = script.replace('Invoke-WebRequest -Uri "$base/ytd-setup.exe" -UseBasicParsing -OutFile',
-                                    'Copy-Item -LiteralPath "$env:LOCALAPPDATA\\fixture" -Destination')
-            self.assertNotIn("Invoke-WebRequest", script)
             self.assertNotIn("github.com", script)
             test = home / "install.ps1"
             for kind in ("broken", "failed", "success"):
-                (home / "fixture").write_bytes(b"broken" if kind == "broken" else b"setup")
-                (home / "ytd-setup.exe.sha256").write_text(hashlib.sha256(b"setup").hexdigest())
+                payload = b"setup" * 262144
+                (home / "ytd-setup.exe").write_bytes(b"broken" if kind == "broken" else payload)
+                (home / "ytd-setup.exe.sha256").write_text(hashlib.sha256(payload).hexdigest())
                 code = 1 if kind == "failed" else 0
                 mocks = """
 function Start-Process {
@@ -41,5 +39,10 @@ function Get-ItemProperty { return @{InstallLocation=$env:LOCALAPPDATA} }
                     env=dict(os.environ, LOCALAPPDATA=folder, YTD_NO_LAUNCH="1"),
                     capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode == 0, kind == "success", result.stderr)
+                self.assertIn("100%", result.stdout)
+                self.assertIn("Verifying Setup", result.stdout)
+                if kind != "broken":
+                    self.assertIn("50%", result.stdout)
+                    self.assertIn("Installing YouTube Downloader", result.stdout)
                 self.assertEqual((home / "ytd.exe").exists(), kind != "broken", result.stderr)
                 (home / "ytd.exe").unlink(missing_ok=True)

@@ -29,12 +29,16 @@
 2. Keep **Add 'ytd' to PATH** checked if you want to run `ytd` from a new terminal.
 3. Launch **YouTube Downloader** from the Start menu (or your Desktop shortcut if selected).
 
+Setup installs FFmpeg, FFprobe, Node.js and the Python runtime in the app’s private `_internal` folder. Keep this folder beside `ytd.exe` so the app can start without unpacking those files on each launch. To upgrade an older single-file installation, run Setup in the same directory.
+
 <details>
 <summary>Or install silently via PowerShell (verifies SHA-256 and runs Setup)</summary>
 
 ```powershell
 irm https://raw.githubusercontent.com/jayantpatel06/ytd/main/install.ps1 | iex
 ```
+
+The terminal shows download progress, checksum verification, installation and the final installation path. The app opens when Setup finishes.
 
 </details>
 
@@ -67,7 +71,7 @@ Launch **YouTube Downloader** from Start / Applications, or run `ytd` (or `ytd -
 | **Browse...** | Choose the destination folder (defaults to your system `Downloads` folder) |
 | **Download / Cancel** | Starts the download; turns into **Cancel** while a download is running |
 | **▶ Play Video / ▶ Play Audio** | Appears after download to open the saved file in your default media player |
-| **📁 Open Folder** | Appears after download to reveal the saved file in File Explorer / your file manager |
+| **📁 Open Folder** | Opens the folder containing the last completed download, even if the file has since been moved |
 
 ### Command Line (CLI)
 
