@@ -102,7 +102,20 @@ def main():
     parser.add_argument("--version", action="version", version=f"ytd {__version__}")
 
     parser.add_argument("--check-bundle", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--uninstall", action="store_true", help="Remove the installed desktop app")
+    parser.add_argument("--yes", action="store_true", help="Confirm Linux uninstallation without prompting")
     args = parser.parse_args()
+    if args.yes and not args.uninstall:
+        parser.error("--yes requires --uninstall")
+    if args.uninstall:
+        if any(arg not in ("--uninstall", "--yes") for arg in sys.argv[1:]):
+            parser.error("Run --uninstall separately from download options.")
+        from ytd.uninstall import uninstall
+        try:
+            uninstall(args.yes)
+        except (ValueError, OSError, EOFError, RuntimeError) as exc:
+            sys.exit(f"[ytd] Uninstall failed: {exc}")
+        return
     if args.check_bundle:
         if not getattr(sys, "frozen", False):
             parser.error("--check-bundle requires a standalone build")

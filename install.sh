@@ -26,6 +26,32 @@ fetch() {
 }
 
 mkdir -p "$install_dir" "$bin_dir" "$menu"
+if [[ -L "$install_dir" || -L "$install_dir/ytd" ]]; then
+    echo "Refusing to install through a redirected YTD directory or binary." >&2
+    exit 1
+fi
+if [[ -L "$bin_dir/ytd" ]]; then
+    if [[ "$(readlink "$bin_dir/ytd")" != "$install_dir/ytd" ]]; then
+        echo "Another program owns $bin_dir/ytd. Move it aside first." >&2
+        exit 1
+    fi
+elif [[ -e "$bin_dir/ytd" ]]; then
+    # Recognize the launcher from the former virtual-environment installer.
+    if ! grep -Fqx "exec \"$install_dir/venv/bin/ytd\" \"\$@\"" "$bin_dir/ytd"; then
+        echo "Another program owns $bin_dir/ytd. Move it aside first." >&2
+        exit 1
+    fi
+fi
+desktop="$HOME/Desktop"
+if command -v xdg-user-dir >/dev/null; then
+    desktop=$(xdg-user-dir DESKTOP || echo "$desktop")
+fi
+for entry in "$menu/ytd.desktop" "$desktop/ytd.desktop"; do
+    if [[ -L "$entry" ]] || { [[ -e "$entry" ]] && ! grep -Fqx 'Name=YouTube Downloader' "$entry"; }; then
+        echo "Refusing to overwrite an unrelated launcher at $entry." >&2
+        exit 1
+    fi
+done
 stage=$(mktemp -d "$install_dir/.install.XXXXXXXX")
 trap 'rm -f "$stage/checksum" "$stage/ytd" "$stage/icon.png"; rmdir "$stage"' EXIT
 
@@ -64,10 +90,6 @@ Type=Application
 Categories=AudioVideo;Video;Network;
 EOF
 chmod +x "$menu/ytd.desktop"
-desktop="$HOME/Desktop"
-if command -v xdg-user-dir >/dev/null; then
-    desktop=$(xdg-user-dir DESKTOP || echo "$desktop")
-fi
 if [[ -d "$desktop" && "$desktop" != "$HOME" ]]; then
     cp "$menu/ytd.desktop" "$desktop/ytd.desktop" || true
     if command -v gio >/dev/null; then

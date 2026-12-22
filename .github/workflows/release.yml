@@ -112,6 +112,9 @@ jobs:
           & "$env:RUNNER_TEMP\inno\ISCC.exe" installer.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           (Get-FileHash dist/ytd-setup.exe).Hash.ToLower() | Set-Content -Encoding ascii -NoNewline dist/ytd-setup.exe.sha256
+          curl.exe -fsSL --retry 3 https://github.com/jayantpatel06/ytd/releases/download/v1.0.10/ytd-setup.exe -o previous-setup.exe
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash previous-setup.exe).Hash -ne '80edf816276afed7b4b9089afd00424c64023e4cd1bdea1231998a202576f2b2') { throw "Previous installer checksum mismatch" }
           python tests/smoke_setup.py
 
       - name: Verify offline video and audio merge
@@ -197,3 +200,6 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           test "$(ytd --version)" = "ytd ${GITHUB_REF_NAME#v}"
           test -s "$HOME/Desktop/ytd.desktop"
+          ytd --uninstall --yes
+          test ! -L "$HOME/.local/bin/ytd"
+          test ! -e "$HOME/.local/share/ytd/ytd"

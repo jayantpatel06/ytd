@@ -2,7 +2,7 @@
 ; Generates: ytd-setup.exe (traditional Windows Setup Wizard)
 
 #define MyAppName "YouTube Downloader"
-#define MyAppVersion "1.0.10"
+#define MyAppVersion "1.0.11"
 #define MyAppPublisher "YTD"
 #define MyAppURL "https://github.com/jayantpatel06/ytd"
 #define MyAppExeName "ytd.exe"
@@ -44,21 +44,48 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFile
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\ytd_icon.ico"; Tasks: desktopicon
 
 [Code]
+var
+  LegacyPath: Boolean;
+
+procedure RememberLegacyPath;
+var
+  Shell, Link: Variant;
+  FileName: string;
+begin
+  { Older scripts added this exact path and Start menu shortcut without
+    registration. Only adopt it when both still point to the legacy EXE. }
+  LegacyPath := False;
+  FileName := ExpandConstant('{app}\{#MyAppExeName}');
+  if not FileExists(FileName) or FileExists(ExpandConstant('{app}\unins000.exe')) or
+     (CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\YTD')) <> 0)
+     then exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(ExpandConstant('{autoprograms}\{#MyAppName}.lnk'));
+    LegacyPath := CompareText(Link.TargetPath, FileName) = 0;
+  except
+    Log('Could not verify legacy shortcut. Leaving existing PATH ownership unchanged.');
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   UserPath, AppDir: string;
 begin
-  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('addtopath') then exit;
+  if CurStep = ssInstall then RememberLegacyPath;
+  if CurStep <> ssPostInstall then exit;
   AppDir := ExpandConstant('{app}');
   UserPath := '';
   if RegValueExists(HKCU, 'Environment', 'Path') and
      not RegQueryStringValue(HKCU, 'Environment', 'Path', UserPath) then exit;
   if Pos(';' + Uppercase(AppDir) + ';', ';' + Uppercase(UserPath) + ';') = 0 then begin
+    if not WizardIsTaskSelected('addtopath') then exit;
     if (UserPath <> '') and (Copy(UserPath, Length(UserPath), 1) <> ';') then
       UserPath := UserPath + ';';
     if RegWriteExpandStringValue(HKCU, 'Environment', 'Path', UserPath + AppDir) then
       RegWriteStringValue(HKCU, 'Software\YTD', 'AddedPath', AppDir);
-  end;
+  end else if LegacyPath then
+    RegWriteStringValue(HKCU, 'Software\YTD', 'AddedPath', AppDir);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
